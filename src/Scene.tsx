@@ -1,78 +1,362 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Grid, OrbitControls, Stars, ContactShadows } from '@react-three/drei'
-import { Component, Suspense, useRef } from 'react'
-import type { ReactNode } from 'react'
+import { Component, Suspense, useRef, useEffect } from 'react'
+import type { ComponentRef, ReactNode } from 'react'
 import * as THREE from 'three'
 
-export type Shape = 'cube' | 'sphere' | 'torus'
-export type SceneObject = { id: number; shape: Shape; position: [number, number, number]; color: string; scale: number }
+import {
+  Physics,
+  RigidBody,
+  CuboidCollider,
+  BallCollider,
+  CapsuleCollider,
+  useRapier,
+} from '@react-three/rapier'
+import { floor, type defaults, type SceneObject } from './physics'
 
-const palette = { cube: '#64dcff', sphere: '#a18aff', torus: '#6ef2c8' }
-export const initialObjects: SceneObject[] = [
-  { id: 1, shape: 'cube', position: [-2.25, 1.45, 0], color: palette.cube, scale: 1 },
-  { id: 2, shape: 'sphere', position: [0, 1.85, -0.75], color: palette.sphere, scale: 1.2 },
-  { id: 3, shape: 'torus', position: [2.3, 1.55, 0.25], color: palette.torus, scale: 1 },
-]
-export const shapeColor = (shape: Shape) => palette[shape]
+const segments = 16
+const ring = Array.from({ length: segments }, (_, i) => {
+  const angle = (i * Math.PI * 2) / segments
+  const radius = 0.8 * Math.cos(Math.PI / segments)
+  return (
+    <CapsuleCollider
+      key={i}
+      args={[0.8 * Math.sin(Math.PI / segments), 0.25]}
+      position={[radius * Math.cos(angle), radius * Math.sin(angle), 0]}
+      rotation={[0, 0, angle]}
+    />
+  )
+})
 
-function InteractiveObject({ object, selected, onSelect, rotating }: { object: SceneObject; selected: boolean; onSelect: (id: number) => void; rotating: boolean }) {
-  const ref = useRef<THREE.Mesh>(null)
-  useFrame((state, delta) => {
-    if (!ref.current) return
-    if (rotating) {
-      ref.current.rotation.y += delta * (object.shape === 'torus' ? .42 : .26)
-      ref.current.rotation.x += delta * .09
-    }
-    ref.current.position.y = object.position[1] + Math.sin(state.clock.elapsedTime * .8 + object.id * 1.7) * .13
+// Drive the single fixed-step world manually so speed never changes the solver timestep.
+function Clock({ speed, onReady }: { speed: number; onReady: () => void }) {
+  const { step } = useRapier()
+  useEffect(onReady, [onReady])
+  useFrame((_, dt) => {
+    // A zero step still syncs a position reset while paused.
+    step(Math.min(dt, 0.2) * speed)
   })
-  return <mesh ref={ref} position={object.position} scale={object.scale} castShadow receiveShadow onClick={e => { e.stopPropagation(); onSelect(object.id) }}>
-    {object.shape === 'cube' && <boxGeometry args={[1.28, 1.28, 1.28]} />}
-    {object.shape === 'sphere' && <icosahedronGeometry args={[.78, 2]} />}
-    {object.shape === 'torus' && <torusGeometry args={[.8, .25, 16, 64]} />}
-    <meshStandardMaterial color={object.color} metalness={.65} roughness={.23} emissive={object.color} emissiveIntensity={selected ? .48 : .16} />
-    {selected && <mesh scale={1.13}><sphereGeometry args={[1.05, 20, 12]} /><meshBasicMaterial color="#7beaff" wireframe transparent opacity={.22} depthWrite={false} /></mesh>}
-  </mesh>
+  return null
+}
+
+function InteractiveObject({
+  object,
+  selected,
+  onSelect,
+  rotating,
+  gravity,
+}: {
+  object: SceneObject
+  selected: boolean
+  onSelect: SceneProps['onSelect']
+  rotating: boolean
+  gravity: number
+}) {
+  const { body, shape, mass, friction, restitution } = object
+  const material = useRef<THREE.MeshStandardMaterial>(null)
+  const flash = useRef(0)
+  useEffect(() => {
+    const rb = body.current
+    if (!rb) return
+    const count = rb.numColliders()
+    for (let i = 0; i < count; i++) {
+      const collider = rb.collider(i)
+      collider.setMass(mass / count)
+      collider.setFriction(friction)
+      collider.setRestitution(restitution)
+    }
+    rb.recomputeMassPropertiesFromColliders()
+  }, [body, mass, friction, restitution])
+  useEffect(() => {
+    body.current?.wakeUp()
+  }, [body, mass, friction, restitution, gravity])
+  useEffect(() => {
+    const rb = body.current
+    if (!rotating) rb?.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    rb?.lockRotations(!rotating, true)
+  }, [body, rotating])
+  useFrame((_, dt) => {
+    if (!material.current) return
+    flash.current = Math.max(0, flash.current - dt * 2.6)
+    material.current.emissiveIntensity =
+      (selected ? 0.48 : 0.14) + flash.current
+  })
+  return (
+    <RigidBody
+      ref={body}
+      position={object.position}
+      colliders={false}
+      ccd
+      linearDamping={0.07}
+      angularDamping={0.22}
+      onCollisionEnter={() => {
+        flash.current = 0.52
+      }}
+    >
+      {shape === 'cube' ? (
+        <CuboidCollider args={[0.64, 0.64, 0.64]} />
+      ) : shape === 'sphere' ? (
+        <BallCollider args={[0.9]} />
+      ) : (
+        ring
+      )}
+      <mesh
+        castShadow
+        receiveShadow
+        onClick={(e) => {
+          e.stopPropagation()
+          if (e.button === 0 && e.delta <= 4) onSelect(object.id)
+        }}
+      >
+        {shape === 'cube' && <boxGeometry args={[1.28, 1.28, 1.28]} />}
+        {shape === 'sphere' && <icosahedronGeometry args={[0.9, 3]} />}
+        {shape === 'torus' && <torusGeometry args={[0.8, 0.25, 20, 80]} />}
+        <meshStandardMaterial
+          ref={material}
+          color={object.color}
+          metalness={0.52}
+          roughness={0.27}
+          flatShading={shape === 'sphere'}
+          emissive={object.color}
+        />
+        {selected && (
+          <mesh scale={1.12} raycast={() => null}>
+            <sphereGeometry args={[shape === 'sphere' ? 0.9 : 1.04, 20, 12]} />
+            <meshBasicMaterial
+              color="#7beaff"
+              wireframe
+              transparent
+              opacity={0.22}
+              depthWrite={false}
+            />
+          </mesh>
+        )}
+      </mesh>
+    </RigidBody>
+  )
 }
 
 function Metrics({ onFps }: { onFps: (fps: number) => void }) {
   const frames = useRef(0)
   const time = useRef(0)
-  useFrame((_, delta) => { frames.current++; time.current += delta; if (time.current >= 1) { onFps(Math.round(frames.current / time.current)); frames.current = 0; time.current = 0 } })
+  useFrame((_, delta) => {
+    frames.current++
+    time.current += delta
+    if (time.current >= 1) {
+      onFps(Math.round(frames.current / time.current))
+      frames.current = 0
+      time.current = 0
+    }
+  })
   return null
 }
 
-function SceneContents({ objects, selectedId, onSelect, rotating, grid, onFps }: SceneProps) {
-  const { gl } = useThree()
-  gl.setClearColor('#080d1c')
-  return <>
-    <color attach="background" args={['#080d1c']} />
-    <fog attach="fog" args={['#080d1c', 11, 28]} />
-    <ambientLight intensity={.7} color="#8299d9" />
-    <hemisphereLight intensity={1.4} color="#a6dcff" groundColor="#191a3d" />
-    <directionalLight position={[4, 9, 5]} intensity={2.5} color="#e0f5ff" castShadow shadow-mapSize={[1024, 1024]} />
-    <pointLight position={[-4, 3, 2]} intensity={28} color="#2bd8ff" distance={9} />
-    <pointLight position={[4, 3, -2]} intensity={25} color="#8c66ff" distance={9} />
-    <Stars radius={35} depth={24} count={500} factor={1.6} saturation={0} fade speed={.35} />
-    {grid && <Grid position={[0, -.22, 0]} args={[25, 25]} cellSize={.7} cellThickness={.6} cellColor="#245a77" sectionSize={3.5} sectionThickness={1} sectionColor="#327492" fadeDistance={23} fadeStrength={1.8} infiniteGrid />}
-    <ContactShadows position={[0, -.18, 0]} opacity={.45} scale={12} blur={2.4} far={5} color="#070a14" />
-    <mesh position={[0, -.26, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={() => onSelect(null)}><planeGeometry args={[200, 200]} /><shadowMaterial transparent opacity={.13} /></mesh>
-    {objects.map(object => <InteractiveObject key={object.id} object={object} selected={selectedId === object.id} onSelect={onSelect} rotating={rotating} />)}
-    <OrbitControls makeDefault enableDamping dampingFactor={.06} minDistance={4} maxDistance={16} maxPolarAngle={Math.PI / 2.05} target={[0, 1.1, 0]} />
-    <Metrics onFps={onFps} />
-  </>
+function SceneContents({
+  objects,
+  selectedId,
+  onSelect,
+  rotating,
+  grid,
+  onFps,
+  settings,
+  running,
+  onReady,
+  generation,
+}: SceneProps) {
+  const aspect = useThree((state) => state.viewport.aspect)
+  const camera = useThree((state) => state.camera)
+  const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
+  useEffect(() => {
+    camera.position.set(5.7, 4.2, 7.5)
+    controls.current?.target.set(0, 1.1, 0)
+    controls.current?.update()
+  }, [generation, camera])
+  useEffect(() => {
+    if (camera instanceof THREE.PerspectiveCamera) {
+      camera.fov = THREE.MathUtils.clamp(54 / aspect, 43, 70)
+      camera.updateProjectionMatrix()
+    }
+  }, [aspect, camera])
+  return (
+    <>
+      <color attach="background" args={['#080d1c']} />
+      <fog attach="fog" args={['#080d1c', 11, 28]} />
+      <ambientLight intensity={0.7} color="#8299d9" />
+      <hemisphereLight intensity={1.4} color="#a6dcff" groundColor="#191a3d" />
+      <directionalLight
+        position={[4, 9, 5]}
+        intensity={2.5}
+        color="#e0f5ff"
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+      />
+      <pointLight
+        position={[-4, 3, 2]}
+        intensity={28}
+        color="#2bd8ff"
+        distance={9}
+      />
+      <pointLight
+        position={[4, 3, -2]}
+        intensity={25}
+        color="#8c66ff"
+        distance={9}
+      />
+      <Stars
+        radius={35}
+        depth={24}
+        count={500}
+        factor={1.6}
+        saturation={0}
+        fade
+        speed={0.35}
+      />
+      {grid && (
+        <Grid
+          position={[0, floor, 0]}
+          args={[25, 25]}
+          cellSize={0.7}
+          cellThickness={0.6}
+          cellColor="#245a77"
+          sectionSize={3.5}
+          sectionThickness={1}
+          sectionColor="#327492"
+          fadeDistance={23}
+          fadeStrength={1.8}
+          infiniteGrid
+        />
+      )}
+      <ContactShadows
+        position={[0, floor + 0.005, 0]}
+        opacity={0.45}
+        scale={12}
+        blur={2.4}
+        far={5}
+        color="#070a14"
+      />
+      <mesh
+        position={[0, -0.26, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+        onClick={(e) => {
+          if (e.button === 0 && e.delta <= 4) onSelect(null)
+        }}
+      >
+        <planeGeometry args={[200, 200]} />
+        <shadowMaterial transparent opacity={0.13} />
+      </mesh>
+      <Physics
+        paused
+        timeStep={1 / 60}
+        interpolate={false}
+        gravity={[0, -settings.gravity, 0]}
+        colliders={false}
+      >
+        <Clock speed={running ? settings.speed : 0} onReady={onReady} />
+        <RigidBody
+          type="fixed"
+          friction={settings.friction}
+          restitution={settings.restitution}
+        >
+          <CuboidCollider position={[0, floor - 0.5, 0]} args={[10, 0.5, 10]} />
+          {[-1, 1].map((sign) => (
+            <group key={sign}>
+              <CuboidCollider
+                position={[sign * 10.25, 50, 0]}
+                args={[0.25, 51, 10]}
+              />
+              <CuboidCollider
+                position={[0, 50, sign * 10.25]}
+                args={[10, 51, 0.25]}
+              />
+            </group>
+          ))}
+        </RigidBody>
+        {objects.map((object) => (
+          <InteractiveObject
+            key={generation + '-' + object.id}
+            object={object}
+            selected={selectedId === object.id}
+            onSelect={onSelect}
+            rotating={rotating}
+            gravity={settings.gravity}
+          />
+        ))}
+      </Physics>
+      <OrbitControls
+        key={generation}
+        ref={controls}
+        makeDefault
+        enableDamping
+        dampingFactor={0.06}
+        minDistance={4}
+        maxDistance={16}
+        maxPolarAngle={Math.PI / 2.05}
+        target={[0, 1.1, 0]}
+      />
+      <Metrics onFps={onFps} />
+    </>
+  )
 }
 
-type SceneProps = { objects: SceneObject[]; selectedId: number | null; onSelect: (id: number | null) => void; rotating: boolean; grid: boolean; onFps: (fps: number) => void }
+type SceneProps = {
+  running: boolean
+  active: boolean
+  generation: number
+  settings: typeof defaults
+  onReady: () => void
+  objects: SceneObject[]
+  selectedId: number | null
+  onSelect: (id: number | null) => void
+  rotating: boolean
+  grid: boolean
+  onFps: (fps: number) => void
+}
 
-class SceneErrorBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
+class SceneErrorBoundary extends Component<
+  { children: ReactNode; onError: () => void },
+  { failed: boolean }
+> {
   state = { failed: false }
-  static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch() { this.props.onError() }
-  render() { return this.state.failed ? <div className="scene-fallback"><strong>3D rendering unavailable</strong><span>Enable WebGL or try another browser.</span></div> : this.props.children }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch() {
+    this.props.onError()
+  }
+  render() {
+    return this.state.failed ? (
+      <div className="scene-fallback">
+        <strong>Simulation unavailable</strong>
+        <span>Check WebGL support and reload the page.</span>
+      </div>
+    ) : (
+      this.props.children
+    )
+  }
 }
 
-export default function SceneCanvas(props: SceneProps & { onError: () => void }) {
-  return <SceneErrorBoundary onError={props.onError}><Canvas shadows dpr={[1, 1.75]} camera={{ position: [5.7, 4.2, 7.5], fov: 43 }} gl={{ antialias: true, powerPreference: 'high-performance' }} fallback={<div className="scene-fallback">WebGL is unavailable in this browser.</div>}>
-    <Suspense fallback={null}><SceneContents {...props} /></Suspense>
-  </Canvas></SceneErrorBoundary>
+export default function SceneCanvas(
+  props: SceneProps & { onError: () => void },
+) {
+  return (
+    <SceneErrorBoundary onError={props.onError}>
+      <Canvas
+        frameloop={props.active ? 'always' : 'never'}
+        shadows
+        dpr={[1, 1.75]}
+        camera={{ position: [5.7, 4.2, 7.5], fov: 43 }}
+        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        fallback={
+          <div className="scene-fallback">
+            WebGL is unavailable in this browser.
+          </div>
+        }
+      >
+        <Suspense fallback={null}>
+          <SceneContents {...props} />
+        </Suspense>
+      </Canvas>
+    </SceneErrorBoundary>
+  )
 }
