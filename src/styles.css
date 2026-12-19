@@ -36,3 +36,25 @@
 @media(max-width:650px){.viewport-heading{height:88px}}
 @media(max-width:380px){.viewport-heading-actions .square{display:none}.scene-overlay-top{letter-spacing:.06em}}
 @media(max-height:650px){.app-shell{min-height:0}.sidebar{overflow-y:auto}.sidebar-bottom{margin-top:24px}.viewport-section{overflow:auto}.panel-heading{padding-top:12px}}
+
+.camera-panel{padding:13px 18px;border-bottom:1px solid #ffffff12;color:#b0c3d9;font-size:11px}
+.camera-heading,.camera-summary,.camera-panel button,.hand-stats>span{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.camera-heading>button:first-child{font-weight:600;color:#e0effa;font-size:12px}
+.camera-heading svg,.camera-heading span,.camera-summary button{color:#7ce0f9}
+.camera-heading .camera-start,.camera-heading .camera-stop{font-size:10px;border:1px solid #67d9fc55;border-radius:5px;padding:7px;color:#8de9ff;background:#14283b;font-weight:600}
+.camera-heading .camera-stop{color:#ffbbad;background:#321d28;border-color:#f4969955}
+.camera-stop svg{color:inherit}
+.camera-panel button:hover:not(:disabled){filter:brightness(1.25);text-decoration:underline}
+.camera-feed{position:relative;overflow:hidden;border-radius:6px;margin-top:12px;background:#050a13}
+.camera-feed video,.camera-feed canvas{width:100%;display:block}
+.camera-feed canvas{position:absolute;inset:0;height:100%;pointer-events:none}
+.camera-feed.mirror{transform:scaleX(-1)}
+.camera-options{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:11px 0}
+.camera-options button{justify-content:center;font-size:10px;background:#101b29;border:1px solid #ffffff18;border-radius:4px;padding:6px 0}
+.camera-options button[aria-pressed=true]{background:#123443;color:#83e5ff;border-color:#65dafa66}
+.camera-summary{font-size:10px;margin:6px 0 10px}
+.camera-panel p{font-size:11px;line-height:1.5;color:#ffbfad;margin:10px 0}
+.hand-stats{border-top:1px solid #ffffff12;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 13px;padding:11px 0 2px;font-size:10px;font-variant-numeric:tabular-nums;color:#9ab0c7}
+.hand-stats b{font-weight:500;color:#d7eaf9}
+.hand-stats>span:last-child{grid-column:1/-1}
+@media(max-width:850px){.camera-panel{grid-column:1/-1}.camera-feed{max-width:380px;margin:12px auto 0}}

@@ -21,6 +21,8 @@ import {
   Trash2,
   WandSparkles,
 } from 'lucide-react'
+import { CameraPanel, Telemetry } from './CameraPanel'
+import { HandTracking } from './handTracking'
 import SceneCanvas from './Scene'
 import { Transport, Inspector, Parameters } from './PhysicsPanel'
 import {
@@ -49,6 +51,7 @@ const shapeNames: Record<Shape, string> = {
 }
 
 export default function App() {
+  const [tracker] = useState(() => new HandTracking())
   const [page, setPage] = useState('3D Playground')
   const [objects, setObjects] = useState<SceneObject[]>(initialObjects)
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -300,6 +303,7 @@ export default function App() {
                 <div className="scene-message paused">Simulation paused</div>
               )}
               <SceneCanvas
+                tracker={tracker}
                 active={active}
                 onReady={ready}
                 generation={generation}
@@ -361,6 +365,7 @@ export default function App() {
               reset={reset}
             />
             <div className="panel-scroll" ref={panel}>
+              <CameraPanel tracker={tracker} active={active} />
               <div className="control-section">
                 <div className="section-title">
                   <span>01</span> OBJECTS{' '}
@@ -479,30 +484,13 @@ export default function App() {
                     {sceneError ? 'UNAVAILABLE' : loaded ? 'ACTIVE' : 'LOADING'}
                   </strong>
                 </div>
-                <div className="system-row">
-                  <span>
-                    <span className="status-icon violet">
-                      <WandSparkles size={16} />
-                    </span>{' '}
-                    Gesture tracking
-                  </span>
-                  <strong className="disconnected">NOT CONNECTED</strong>
-                </div>
+                <Telemetry tracker={tracker} />
                 <div className="system-row">
                   <span>
                     <span className="status-icon blue">
                       <Shield size={16} />
                     </span>{' '}
-                    AI inference
-                  </span>
-                  <strong className="disconnected">NOT CONNECTED</strong>
-                </div>
-                <div className="system-row">
-                  <span>
-                    <span className="status-icon grey">
-                      <Compass size={16} />
-                    </span>{' '}
-                    Camera
+                    Gesture classifier
                   </span>
                   <strong className="disconnected">NOT CONNECTED</strong>
                 </div>

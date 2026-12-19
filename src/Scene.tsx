@@ -1,4 +1,6 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import type { HandTracking } from './handTracking'
+import { HandVisualization3D } from './HandVisualization3D'
 import { Grid, OrbitControls, Stars, ContactShadows } from '@react-three/drei'
 import { Component, Suspense, useRef, useEffect } from 'react'
 import type { ComponentRef, ReactNode } from 'react'
@@ -152,6 +154,7 @@ function Metrics({ onFps }: { onFps: (fps: number) => void }) {
 }
 
 function SceneContents({
+  tracker,
   objects,
   selectedId,
   onSelect,
@@ -283,6 +286,7 @@ function SceneContents({
           />
         ))}
       </Physics>
+      <HandVisualization3D tracker={tracker} />
       <OrbitControls
         key={generation}
         ref={controls}
@@ -300,6 +304,7 @@ function SceneContents({
 }
 
 type SceneProps = {
+  tracker: HandTracking
   running: boolean
   active: boolean
   generation: number
