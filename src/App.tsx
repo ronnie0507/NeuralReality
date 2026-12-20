@@ -806,8 +806,9 @@ export default function App() {
               <h1>Voice control</h1>
               <p>
                 Enable the microphone shortcut for English voice commands.
-                Listening starts only when you press Start listening. Your
-                browser may process speech through its own service.
+                Listening starts when you press Start listening. On-device
+                recognition keeps audio local. Browser service mode may send
+                audio to your browser’s speech provider.
               </p>
               <button
                 aria-pressed={voiceEnabled}

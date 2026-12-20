@@ -131,3 +131,19 @@
     padding: 7px;
   }
 }
+.voice-mode {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.voice-mode button {
+  flex: 1;
+  font-size: 11px;
+  padding: 7px 4px;
+}
+.voice-mode button[aria-pressed='true'] {
+  background: #183651;
+  border-color: #61dff6;
+  color: #93f0ff;
+  opacity: 1;
+}

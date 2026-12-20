@@ -15,7 +15,7 @@ const commands = {
     /(?:open|enter|go to) (?:the )?(?:(?:3d|3 d|three d) )?playground/,
   'Gesture Lab': /(?:open|enter|go to) (?:the )?gesture (?:lab|studio)/,
   'Game Arena': /(?:open|enter|go to) (?:the )?(?:game arena|neural strike)/,
-  'AI Analytics': /(?:open|show) (?:the )?(?:ai )?analytics/,
+  'AI Analytics': /(?:open|show) (?:the )?(?:(?:ai|a i) )?analytics/,
   'Toggle camera': /toggle (?:the )?(?:webcam|camera)/,
   'Start game': /start (?:the )?game/,
   'Pause game': /pause (?:the )?game/,
@@ -25,6 +25,14 @@ const commands = {
 }
 export type Intent = keyof typeof commands
 export const intents = Object.keys(commands) as Intent[]
+const examples: Partial<Record<Intent, string>> = {
+  '3D Playground': 'Enter playground',
+  'Gesture Lab': 'Open gesture studio',
+  'Game Arena': 'Open neural strike',
+  'AI Analytics': 'Show analytics',
+  'Spawn torus': 'Create a ring',
+}
+export const spokenCommand = (intent: Intent) => examples[intent] ?? intent
 export function parseCommand(transcript: string) {
   const text = transcript
     .toLowerCase()

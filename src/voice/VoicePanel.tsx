@@ -1,8 +1,15 @@
 import type { Notify } from '../experience/Systems'
 import { useEffect, useRef, useState } from 'react'
 import { Mic, MicOff, X } from 'lucide-react'
-import { confirmFirst, intents, parseCommand, type Intent } from './commands'
+import {
+  confirmFirst,
+  intents,
+  parseCommand,
+  spokenCommand,
+  type Intent,
+} from './commands'
 import './voice.css'
+import { localVoice, localSupported } from './local'
 import { metrics } from '../analytics/metrics'
 
 type Results = {
@@ -33,7 +40,8 @@ const errors: Record<string, string> = {
   'audio-capture':
     'No microphone available. Check the input device and other apps.',
   'no-speech': 'No speech detected. Start again when ready.',
-  network: 'Browser speech service is unavailable. Check your connection.',
+  network:
+    'Browser speech service unavailable. Open this app on localhost or HTTPS in a browser that supports on-device recognition.',
   'language-not-supported':
     'English speech recognition is unavailable in this browser.',
   aborted: 'Listening was interrupted.',
@@ -56,13 +64,15 @@ export function VoicePanel(props: Props) {
   current.current = props
   const { open, show, onStatus } = props
   const [mic, state] = useState<'Off' | 'Starting' | 'Listening'>('Off')
+  const [local, setLocal] = useState(localSupported)
+  const supported = localSupported || !!Recognizer
   const [error, fail] = useState('')
   useEffect(
     () =>
       onStatus(
         !props.enabled
           ? 'Disabled'
-          : !Recognizer
+          : !supported
             ? 'Unsupported'
             : error
               ? 'Error'
@@ -78,7 +88,7 @@ export function VoicePanel(props: Props) {
     context: string
   } | null>(null)
   const [processing, process] = useState(false)
-  const instance = useRef<Speech | null>(null)
+  const instance = useRef<Pick<Speech, 'abort'> | null>(null)
   const locked = useRef(false)
   const timer = useRef(0)
   const panel = useRef<HTMLDivElement>(null)
@@ -135,10 +145,12 @@ export function VoicePanel(props: Props) {
       if (e.key === 'Escape' && !locked.current) show(false)
     }
     document.addEventListener('keydown', escape)
+    window.addEventListener('pagehide', stop)
     document.addEventListener('visibilitychange', hide)
     document.addEventListener('pointerdown', outside)
     return () => {
       document.removeEventListener('keydown', escape)
+      window.removeEventListener('pagehide', stop)
       document.removeEventListener('visibilitychange', hide)
       document.removeEventListener('pointerdown', outside)
       clearTimeout(timer.current)
@@ -163,19 +175,42 @@ export function VoicePanel(props: Props) {
       show(true)
     } else record(transcript, intent, current.current.dispatch(intent))
   }
-  function start() {
-    if (!Recognizer || !props.enabled || instance.current) return
+  function start(onDevice = local) {
+    if (!supported || !current.current.enabled || instance.current) return
     fail('')
     state('Starting')
     try {
+      let last = '',
+        time = -Infinity
+      const final = (text: string) => {
+        const now = performance.now(),
+          key = parseCommand(text) ?? text
+        if (key === last && now - time < 800) return
+        last = key
+        time = now
+        receive(text)
+      }
+      if (onDevice) {
+        setLocal(true)
+        instance.current = localVoice({
+          ready: () => state('Listening'),
+          partial: write,
+          final,
+          error: (message) => {
+            stop()
+            fail(message)
+            show(true)
+          },
+        })
+        return
+      }
+      if (!Recognizer) throw Error()
       const rec = new Recognizer()
       instance.current = rec
       rec.lang = 'en-US'
       rec.continuous = true
       rec.interimResults = true
       const consumed = new Set<number>()
-      let last = '',
-        time = -Infinity
       rec.onstart = () => {
         if (instance.current === rec) state('Listening')
       }
@@ -189,6 +224,15 @@ export function VoicePanel(props: Props) {
       rec.onerror = (e) => {
         if (instance.current !== rec) return
         stop()
+        if (
+          localSupported &&
+          ['network', 'service-not-allowed', 'language-not-supported'].includes(
+            e.error,
+          )
+        ) {
+          start(true)
+          return
+        }
         fail(errors[e.error] ?? 'Recognition failed. Try again.')
         show(true)
       }
@@ -204,19 +248,18 @@ export function VoicePanel(props: Props) {
           }
           if (consumed.has(i) || !text) continue
           consumed.add(i)
-          const now = performance.now(),
-            key = parseCommand(text) ?? text
-          if (key === last && now - time < 800) continue
-          last = key
-          time = now
-          receive(text)
+          final(text)
         }
         write(interim)
       }
       rec.start()
     } catch {
       stop()
-      fail('Could not start speech recognition. Check microphone permissions.')
+      if (!onDevice && localSupported) start(true)
+      else
+        fail(
+          'Could not start speech recognition. Check microphone permissions.',
+        )
     }
   }
   const latest = history[0]
@@ -260,19 +303,52 @@ export function VoicePanel(props: Props) {
           </p>
           {!props.enabled ? (
             <p>Disabled in Settings.</p>
-          ) : !Recognizer ? (
+          ) : !supported ? (
             <p role="alert">
-              This browser does not support Web Speech recognition. Use mouse
-              controls or try another browser.
+              Voice requires a supported browser on localhost or HTTPS.
             </p>
           ) : (
             <>
-              <button className="listen" onClick={mic === 'Off' ? start : stop}>
+              {localSupported && Recognizer && (
+                <div
+                  className="voice-mode"
+                  role="group"
+                  aria-label="Speech recognition"
+                >
+                  <button
+                    disabled={mic !== 'Off'}
+                    aria-pressed={local}
+                    onClick={() => {
+                      setLocal(true)
+                      fail('')
+                    }}
+                  >
+                    On device
+                  </button>
+                  <button
+                    disabled={mic !== 'Off'}
+                    aria-pressed={!local}
+                    onClick={() => {
+                      setLocal(false)
+                      fail('')
+                    }}
+                  >
+                    Browser service
+                  </button>
+                </div>
+              )}
+              <button
+                className="listen"
+                onClick={mic === 'Off' ? () => start() : stop}
+              >
                 {mic === 'Off' ? 'Start listening' : 'Stop listening'}
               </button>
               <p>
-                English commands. Your browser may send audio to its speech
-                service. Neural Reality doesn’t save audio.
+                {local
+                  ? mic === 'Starting'
+                    ? 'Preparing local English recognition. Allow microphone access if prompted.'
+                    : 'English commands run on this device. No audio is saved or uploaded.'
+                  : 'Your browser may send audio to its speech service. If it is unavailable, recognition switches to this device when supported.'}
               </p>
             </>
           )}
@@ -310,17 +386,7 @@ export function VoicePanel(props: Props) {
           </div>
           <details>
             <summary>Available commands</summary>
-            <p>
-              {intents
-                .map((i) =>
-                  i === 'AI Analytics'
-                    ? 'Show analytics'
-                    : ['Game Arena', 'Gesture Lab', '3D Playground'].includes(i)
-                      ? 'Open ' + i
-                      : i,
-                )
-                .join(' · ')}
-            </p>
+            <p>{intents.map(spokenCommand).join(' · ')}</p>
           </details>
           {history.length > 0 && (
             <>

@@ -1,6 +1,6 @@
 # Neural Reality · Milestones 5–7
 
-The implementation is saved locally. These milestone briefs reserve commits for approval. No package dependencies changed.
+Install dependencies with `npm ci` after updating the checkout.
 
 ## Run after restarting Windows
 
@@ -13,27 +13,29 @@ npm run dev
 Open the localhost URL that Vite prints. Use the same browser profile and origin, including the port, to revisit saved analytics. On a fresh checkout run `npm ci` first. To test and serve the production build, use the following commands. The tests use Node's native TypeScript support and ran on Node 26.13.0.
 
 ```powershell
-node --test tests/milestones.test.mjs
+node --test tests/*.test.mjs
 npm run build
 npm run preview -- --host 127.0.0.1 --port 4184
 ```
 
 ## 5 · Voice control
 
-Open **Voice** and select **Start listening**. **Settings** can disable the shortcut independently. Browser support, microphone permission, language and speech-service availability vary. The app requests English continuous recognition and interim transcription through SpeechRecognition or webkitSpeechRecognition. Browser vendors may process speech remotely. The app has no separate speech service, audio recording or audio upload.
+Open **Voice control** and select **Start listening**. Allow microphone access if prompted. Wait for **Listening**, say one command and pause briefly. In the playground try “Create a cube”. To stop capture, select **Stop listening**, disable voice in Settings or switch tabs. Closing the panel leaves listening active for hands-free use.
+
+**On device** is the default on supported browsers. Serve the app on localhost or HTTPS. The first start loads the [bundled Vosk English model](public/voice-model/NOTICE.md) (about 41 MB) and recognition runtime. Audio runs through a mono AudioWorklet and a local WebAssembly worker. The app does not save or upload the audio. If you select **Browser service**, the browser may process speech remotely. A service failure switches to local recognition when supported. Denied microphone access still requires changing the site permission.
 
 Only complete final utterances pass through normalization, the intent allowlist and the application dispatcher. Duplicate results are suppressed. The panel shows microphone status, processing, transcripts, results, errors and the last six entries in memory. Stop, disable, hide-tab and unmount paths abort recognition. No microphone levels are inferred from speech text.
 
 | Context | Commands |
 | --- | --- |
-| Objects | Spawn cube, spawn sphere, spawn torus, delete selected object, clear all objects, reset scene |
+| Objects | Spawn cube, spawn sphere, create a ring, delete selected object, clear all objects, reset scene |
 | Physics | Pause simulation, resume simulation, increase gravity, decrease gravity, launch selected object |
 | Workspace | Enter playground, open gesture lab, open game arena, toggle camera, show analytics |
 | Game | Start game, pause game, resume game, restart game, exit game |
 
 “Create a cube”, “add a sphere”, “remove object”, “stop simulation” and “continue simulation” are also accepted. Deletion, clearing, resetting, restarting, exiting and navigating away from a game or the lab require on-screen confirmation. A prompt expires after 15 seconds and checks for changes in page, selection and scene objects. Mouse, voice and gesture controls share the existing simulation and tracking state. The status bar identifies the latest input source.
 
-**Verification** · Edge opened the actual default Realtek microphone at 48 kHz in an isolated hardware check. The track changed from live to ended when released. No spoken command was supplied. Transcription from real speech remains unverified. Simulated Web Speech events exercised all three spawn types, selection and launch, pause and resume, gravity, confirmation and cancellation, unrelated speech rejection, navigation, unsupported browsers, denied permission and disabling during listening. A controlled camera stream exercised the actual MediaPipe worker while simulated speech was active. It detected one hand and the toggle command stopped the stream.
+**Verification** · Edge opened the actual default Realtek microphone at 48 kHz in an isolated hardware check. The track changed from live to ended when released. In separate tests Brave and Edge processed synthesized English audio through the on-device recognizer. A simulated Web Speech network failure switched to local processing. “Create a cube” added an object, “Clear all objects” requested confirmation, and stopping during a pending microphone request released the stream. Live human speech remains unverified. Simulated Web Speech events exercised all three spawn types, selection and launch, pause and resume, gravity, confirmation and cancellation, unrelated speech rejection, navigation, unsupported browsers, denied permission and disabling during listening. A controlled camera stream exercised the actual MediaPipe worker while simulated speech was active. It detected one hand and the toggle command stopped the stream.
 
 ## 6 · NEURAL STRIKE
 
