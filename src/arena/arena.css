@@ -378,3 +378,10 @@
     padding-top: 5px;
   }
 }
+.tune-link {
+  width: min(320px, 100%);
+  text-align: center;
+  color: #8ee8ff;
+  font-size: 13px;
+  padding-top: 10px;
+}

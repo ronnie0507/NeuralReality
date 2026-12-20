@@ -22,6 +22,7 @@ import { metrics } from '../analytics/metrics'
 import type { Recognition } from '../gesture/recognition'
 import type { HandTracking } from '../handTracking'
 import type { Intent } from '../voice/commands'
+import { palm, smooth } from './tuning'
 import { Field } from './Field'
 import {
   Match,
@@ -72,7 +73,12 @@ export function Arena({
   const [camera, expand] = useState(false)
   const cursor = useRef<HTMLDivElement>(null)
   const aim = useRef({ x: 0, y: 0 })
-  const failed = useCallback(() => fail(true), [])
+  const failed = useCallback(() => {
+    game.pause()
+    enable(false)
+    expand(false)
+    fail(true)
+  }, [game])
   const loaded = useCallback(() => setReady(true), [])
   const playing = s.phase === 'PLAYING',
     paused = s.phase === 'PAUSED',
@@ -178,14 +184,21 @@ export function Arena({
     function follow(now: number) {
       animation = 0
       if (!target) return
-      const dx = target.x - aim.current.x,
-        dy = target.y - aim.current.y
-      const distance = Math.hypot(dx, dy)
-      if (distance < 0.004) return
-      const dt = Math.max(0, now - last) / 1000
+      const dt = (now - last) / 1000
       last = now
-      const alpha = 1 - Math.exp(-dt * Math.min(55, 14 + distance * 155))
-      move(aim.current.x + dx * alpha, aim.current.y + dy * alpha)
+      const next = smooth(
+        aim.current,
+        target,
+        dt,
+        engine.profile?.radius ?? 0.004,
+      )
+      if (
+        next === aim.current ||
+        (Math.hypot(next.x - aim.current.x, next.y - aim.current.y) < 0.0001 &&
+          dt > 0)
+      )
+        return
+      move(next.x, next.y)
       animation = requestAnimationFrame(follow)
     }
     const off = tracker.onFrame((frame) => {
@@ -194,9 +207,7 @@ export function Arena({
         return
       }
       // The index fingertip folds during a pinch. Anchor aim to the knuckles.
-      const p = frame.hands[0].image
-      const x = (p[5].x + p[9].x + p[13].x + p[17].x) / 4
-      const y = (p[5].y + p[9].y + p[13].y + p[17].y) / 4
+      const { x, y } = palm(frame.hands[0].image)
       const clamp = (v: number) => Math.max(-1, Math.min(1, v))
       target = {
         x: clamp((x - 0.5) * (tracker.mirror ? -3.4 : 3.4)),
@@ -308,7 +319,7 @@ export function Arena({
         )}
         <div
           className="aim-zone"
-          hidden={!playing}
+          hidden={!playing || error}
           onPointerMove={(e) => {
             if (!hands || tracker.latest?.hands.length !== 1) point(e)
           }}
@@ -367,6 +378,13 @@ export function Arena({
                 {hands ? 'Switch to mouse' : 'Enable hand controls'}
               </button>
             )}
+            {model.report?.starter && available && (
+              <a href="/?calibrate" className="tune-link">
+                {engine.profile
+                  ? 'Personal tuning active · Retune'
+                  : 'Calibrate aim & shooting'}
+              </a>
+            )}
           </section>
         )}
         {s.phase === 'COUNTDOWN' && (
@@ -374,7 +392,21 @@ export function Arena({
             {s.countdown}
           </div>
         )}
-        {paused && (
+        {error && (
+          <div className="end-screen">
+            <div>
+              <h2>Arena interrupted</h2>
+              <p>Hand controls are off. Your tuning is saved separately.</p>
+              <button
+                className="play"
+                onClick={() => location.assign('/?strike')}
+              >
+                Reload arena
+              </button>
+            </div>
+          </div>
+        )}
+        {paused && !error && (
           <div className="end-screen">
             <div>
               <small>NEURAL STRIKE</small>
@@ -418,7 +450,7 @@ export function Arena({
           {hands ? 'Pinch · Arm　 Open · Fire' : 'Click · Fire'}　 P · Pause　 R
           · Restart　 Esc · Pause / exit
         </span>
-        {available ? (
+        {available && !error ? (
           <button aria-pressed={hands} onClick={toggleHands}>
             <Hand size={14} />
             {hands
@@ -427,7 +459,11 @@ export function Arena({
               : 'Use gestures'}
           </button>
         ) : (
-          <span>Mouse mode · Gestures unavailable ({model.status})</span>
+          <span>
+            {error
+              ? 'Round interrupted'
+              : 'Mouse mode · Gestures unavailable (' + model.status + ')'}
+          </span>
         )}
         {hands && available && (
           <button onClick={() => expand(!camera)}>Camera</button>

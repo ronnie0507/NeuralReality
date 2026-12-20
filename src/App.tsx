@@ -84,7 +84,9 @@ export default function App() {
   )
   const [engine] = useState(() => new Recognition())
   useEffect(() => engine.connect(tracker), [engine, tracker])
-  const [page, setPage] = useState('Home')
+  const [page, setPage] = useState(
+    new URLSearchParams(location.search).has('strike') ? 'Game Arena' : 'Home',
+  )
   const [voiceOpen, showVoice] = useState(false)
   const [voiceStatus, setVoiceStatus] = useState('Off')
   const [arenaPhase, arenaStatus] = useState('Loading')

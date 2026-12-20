@@ -42,7 +42,7 @@ const initial = (difficulty: Difficulty) => ({
   misses: 0,
   expired: 0,
   targets: [] as Target[],
-  balls: [] as Shot[],
+  balls: [] as (Shot & { slot: number })[],
   bursts: [] as Burst[],
   result: null as GameResult | null,
 })
@@ -134,7 +134,9 @@ export class Match {
     if (s.phase !== 'PLAYING' || this.elapsed - this.lastShot < 0.23)
       return false
     this.lastShot = this.elapsed
-    const ball = { id: ++this.serial, x, y, born: this.elapsed }
+    // Shots live for 430 ms with a 230 ms cooldown. Two bodies suffice.
+    const slot = s.balls.some((b) => b.slot === 0) ? 1 : 0
+    const ball = { id: ++this.serial, x, y, born: this.elapsed, slot }
     this.patch({ balls: [...s.balls, ball], shots: s.shots + 1 })
     this.tone(330, 74)
     return true

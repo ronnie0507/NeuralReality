@@ -26,7 +26,10 @@ export async function openModel(buffer: ArrayBuffer, frames = schema.frames) {
         Math.abs(scores.reduce((a, b) => a + b, 0) - 1) > 0.001
       )
         throw Error('Invalid probabilities')
-      return { scores, latency }
+      const embedding = output.embedding
+        ? Array.from(output.embedding.data as Float32Array)
+        : undefined
+      return { scores, latency, embedding }
     },
   }
 }

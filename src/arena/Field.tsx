@@ -12,6 +12,7 @@ import {
   RigidBody,
   interactionGroups,
   type RapierRigidBody,
+  useBeforePhysicsStep,
 } from '@react-three/rapier'
 import { Grid, Html, Line } from '@react-three/drei'
 import * as THREE from 'three'
@@ -159,80 +160,119 @@ function Beacon({
     </group>
   )
 }
-function Drone({ target: t, game }: { target: Target; game: Match }) {
+// Keep the physics topology stable. Park unused bodies outside the play area
+// and change their state only before Rapier starts a step. No body handles
+// are destroyed while a round is running, even when several targets expire.
+const slots = Array.from({ length: 12 }, (_, slot) => slot)
+const parked = (slot: number) => ({ x: slot * 4, y: -80, z: 0 })
+const zero = { x: 0, y: 0, z: 0 }
+function Drone({
+  slot,
+  target: t,
+  game,
+}: {
+  slot: number
+  target?: Target
+  game: Match
+}) {
   const ref = useRef<RapierRigidBody>(null)
+  const active = useRef<number | null>(null)
   const { width, height } = useThree((s) => s.viewport)
   const difficulty = game.snapshot().difficulty
   const radius =
     Math.min(0.6, width * 0.064) *
     levels[difficulty].size *
-    (t.kind === 'fast' ? 0.72 : 1)
-  const initial = useRef(position(t, game.elapsed, difficulty))
-  useFrame(() => {
-    if (game.snapshot().phase !== 'PLAYING') return
+    (t?.kind === 'fast' ? 0.72 : 1)
+  const lastRadius = useRef(0)
+  useBeforePhysicsStep(() => {
+    const body = ref.current
+    if (!body) return
+    if (!t) {
+      if (active.current !== null) {
+        body.setTranslation(parked(slot), true)
+        body.setNextKinematicTranslation(parked(slot))
+        active.current = null
+      }
+      return
+    }
+    if (lastRadius.current !== radius) {
+      body.collider(0).setRadius(radius)
+      lastRadius.current = radius
+    }
     const p = position(t, game.elapsed, difficulty)
-    ref.current?.setNextKinematicTranslation({
-      x: (p.x * width) / 2,
-      y: (p.y * height) / 2,
-      z: 0,
-    })
-  }, -1)
+    const next = { x: (p.x * width) / 2, y: (p.y * height) / 2, z: 0 }
+    if (active.current !== t.id) body.setTranslation(next, true)
+    active.current = t.id
+    body.setNextKinematicTranslation(next)
+  })
   return (
     <RigidBody
       ref={ref}
       type="kinematicPosition"
       colliders={false}
-      position={[
-        (initial.current.x * width) / 2,
-        (initial.current.y * height) / 2,
-        0,
-      ]}
+      position={[slot * 4, -80, 0]}
       onCollisionEnter={({ other }) => {
         const shot = (other.rigidBody?.userData as { shot?: number })?.shot
-        // Finish draining Rapier's contact pairs before React removes either body.
-        if (shot) queueMicrotask(() => game.hit(t.id, shot))
+        const targetId = active.current
+        if (shot && targetId !== null)
+          queueMicrotask(() => game.hit(targetId, shot))
       }}
     >
-      <BallCollider
-        args={[radius]}
-        collisionGroups={interactionGroups(1, [2])}
-      />
-      <Beacon radius={radius} kind={t.kind} game={game} />
+      <BallCollider args={[0.6]} collisionGroups={interactionGroups(1, [2])} />
+      {t && <Beacon radius={radius} kind={t.kind} game={game} />}
     </RigidBody>
   )
 }
-function Bolt({ shot }: { shot: Shot }) {
+function Bolt({ slot, shot }: { slot: number; shot?: Shot }) {
+  const ref = useRef<RapierRigidBody>(null)
+  const active = useRef<number | null>(null)
   const { width, height } = useThree((s) => s.viewport)
-  const origin = useRef<[number, number, number]>([
-    shot.x * width * 0.04,
-    shot.y * height * 0.04,
-    11.04,
-  ])
-  const velocity = useRef<[number, number, number]>([
-    (shot.x * width * 0.46) / 0.26,
-    (shot.y * height * 0.46) / 0.26,
-    -11.04 / 0.26,
-  ])
+  useBeforePhysicsStep(() => {
+    const body = ref.current
+    if (!body || active.current === (shot?.id ?? null)) return
+    active.current = shot?.id ?? null
+    body.userData = shot ? { shot: shot.id } : {}
+    body.setAngvel(zero, true)
+    if (!shot) {
+      body.setLinvel(zero, true)
+      body.setTranslation(parked(12 + slot), true)
+      return
+    }
+    const { x, y } = shot
+    body.setTranslation(
+      { x: x * width * 0.04, y: y * height * 0.04, z: 11.04 },
+      true,
+    )
+    body.setLinvel(
+      {
+        x: (x * width * 0.46) / 0.26,
+        y: (y * height * 0.46) / 0.26,
+        z: -11.04 / 0.26,
+      },
+      true,
+    )
+  })
   return (
     <RigidBody
+      ref={ref}
       colliders={false}
       ccd
-      position={origin.current}
-      linearVelocity={velocity.current}
-      userData={{ shot: shot.id }}
+      position={[(12 + slot) * 4, -80, 0]}
     >
       <BallCollider
         args={[0.115]}
         collisionGroups={interactionGroups(2, [1])}
       />
-      <mesh>
-        <sphereGeometry args={[0.082, 12, 12]} />
-        <meshBasicMaterial color="#efffff" />
-      </mesh>
-      <mesh>
-        <sphereGeometry args={[0.14, 12, 12]} />
-        <meshBasicMaterial color="#62eaff" transparent opacity={0.4} />
-      </mesh>
+      <group visible={!!shot}>
+        <mesh>
+          <sphereGeometry args={[0.082, 12, 12]} />
+          <meshBasicMaterial color="#efffff" />
+        </mesh>
+        <mesh>
+          <sphereGeometry args={[0.14, 12, 12]} />
+          <meshBasicMaterial color="#62eaff" transparent opacity={0.4} />
+        </mesh>
+      </group>
     </RigidBody>
   )
 }
@@ -300,11 +340,20 @@ function World({ game, onReady }: { game: Match; onReady: () => void }) {
         colliders={false}
       >
         <Clock speed={s.phase === 'PLAYING' ? 1 : 0} onReady={onReady} />
-        {s.targets.map((t) => (
-          <Drone key={t.id} target={t} game={game} />
+        {slots.map((slot) => (
+          <Drone
+            key={'target' + slot}
+            slot={slot}
+            target={s.targets.find((t) => t.slot === slot)}
+            game={game}
+          />
         ))}
-        {s.balls.map((b) => (
-          <Bolt key={b.id} shot={b} />
+        {[0, 1].map((slot) => (
+          <Bolt
+            key={'shot' + slot}
+            slot={slot}
+            shot={s.balls.find((b) => b.slot === slot)}
+          />
         ))}
       </Physics>
       {s.bursts.map((b) => (

@@ -34,7 +34,8 @@ test('Neural Strike ships a loadable model matching the browser contract', async
       model.window,
       schema.features,
     ])
-    assert.deepEqual(session.outputNames, ['probabilities'])
+    assert.deepEqual(session.outputNames, ['probabilities', 'embedding'])
+    assert.deepEqual(session.outputMetadata[1].shape, [1, 32])
     assert.deepEqual(session.outputMetadata[0].shape, [1, schema.labels.length])
   } finally {
     await session.release()

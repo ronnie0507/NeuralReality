@@ -1,3 +1,10 @@
+import {
+  adapt,
+  inputs,
+  aperture,
+  readProfile,
+  type Profile,
+} from '../arena/tuning'
 import type { HandTracking, Hand } from '../handTracking'
 import { metrics } from '../analytics/metrics'
 import type { openModel } from './runtime'
@@ -50,7 +57,13 @@ export class Gate {
     this.candidate = this.latched = ''
     this.streak = 0
   }
-  check(label: string, confidence: number, now: number, arena = false) {
+  check(
+    label: string,
+    confidence: number,
+    now: number,
+    arena = false,
+    gap?: number,
+  ) {
     if (confidence < 0.75) {
       this.candidate = ''
       this.streak = 0
@@ -58,7 +71,16 @@ export class Gate {
     }
     this.streak = this.candidate === label ? this.streak + 1 : 1
     this.candidate = label
-    if (this.streak < (arena ? 2 : 3) || label === this.latched) return false
+    // A latched pinch plus confidently separated fingers can release immediately.
+    const release =
+      arena &&
+      this.latched === 'pinch' &&
+      label === 'open_palm' &&
+      confidence >= 0.98 &&
+      gap !== undefined &&
+      gap > 0.74
+    if ((!release && this.streak < (arena ? 2 : 3)) || label === this.latched)
+      return false
     if (
       label !== 'neutral' &&
       label !== 'open_palm' &&
@@ -95,6 +117,7 @@ export class Recognition {
     this.listeners.forEach((fn) => fn())
   }
   private gate = new Gate()
+  profile: Profile | null = null
   private arena = false
   setManual = (manual: boolean, arena = false) => {
     this.arena = arena
@@ -142,7 +165,12 @@ export class Recognition {
           throw Error('Incompatible model')
         const { openModel } = await import('./runtime')
         const response = await fetch(
-          '/' + directory + '/' + report.run + '.onnx',
+          '/' +
+            directory +
+            '/' +
+            report.run +
+            '.onnx' +
+            (report.starter ? '?head=1' : ''),
           {
             signal,
           },
@@ -156,6 +184,7 @@ export class Recognition {
           void session.release()
           return
         }
+        this.profile = report.starter ? readProfile(report.run) : null
         this.update({
           report,
           status: report.starter
@@ -198,10 +227,20 @@ export class Recognition {
         // schema for personal models, even on 4:3 and portrait cameras.
         const yScale =
           this.state.report?.starter && frame.aspect ? 16 / 9 / frame.aspect : 1
-        const { scores, latency } = await session.predict(
-          sequence.matrix(yScale),
-        )
+        const {
+          scores: base,
+          latency,
+          embedding,
+        } = await session.predict(sequence.matrix(yScale))
         if (token !== generation || signal.aborted) return
+        const gap =
+          this.arena && this.profile
+            ? aperture(frame.hands[0].image, frame.aspect)
+            : undefined
+        const scores =
+          gap !== undefined && this.profile && embedding
+            ? adapt(base, inputs(embedding, gap), this.profile.weights)
+            : base
         const confidence = Math.max(...scores)
         const label = labels[scores.indexOf(confidence)]
         const prediction = {
@@ -209,13 +248,13 @@ export class Recognition {
           confidence,
           latency,
         }
-        const trigger = this.gate.check(label, confidence, now, this.arena)
+        const trigger = this.gate.check(label, confidence, now, this.arena, gap)
         metrics.prediction(prediction)
         this.update({
           prediction,
           history: [prediction, ...this.state.history].slice(0, 6),
           stable:
-            this.gate.streak >= (this.arena ? 2 : 3)
+            trigger || this.gate.streak >= (this.arena ? 2 : 3)
               ? this.gate.candidate
               : null,
         })

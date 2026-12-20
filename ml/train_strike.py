@@ -112,6 +112,16 @@ class Strike(nn.Module):
         return self.network(distances(xy*self.aspect)) + self.mask
 
 
+def expose_embedding(path):
+    """Allow the browser to fine-tune the shooting head without exporting clips."""
+    model = onnx.load(path)
+    linear = [n for n in model.graph.node if n.op_type == "Gemm"][-1]
+    model.graph.node.append(onnx.helper.make_node("Identity", [linear.input[0]], ["embedding"]))
+    model.graph.output.append(onnx.helper.make_tensor_value_info("embedding", onnx.TensorProto.FLOAT, [1, 32]))
+    onnx.checker.check_model(model)
+    onnx.save(model, path)
+
+
 def main():
     torch.manual_seed(42)
     torch.set_num_threads(2)
@@ -161,7 +171,7 @@ def main():
     path = run/"strike.onnx"
     torch.onnx.export(graph, check[:1], str(path), input_names=["frames"], output_names=["probabilities"],
                       opset_version=17, dynamo=False)
-    onnx.checker.check_model(str(path))
+    expose_embedding(path)
     runtime = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
     actual = np.concatenate([runtime.run(None, {"frames": c[None].numpy()})[0] for c in check])
     np.testing.assert_allclose(expected, actual, rtol=1e-4, atol=1e-5)
