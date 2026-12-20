@@ -1,5 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import type { HandTracking } from './handTracking'
+import type { Recognition } from './gesture/recognition'
+import { GestureActions, target } from './gesture/actions'
 import { HandVisualization3D } from './HandVisualization3D'
 import { Grid, OrbitControls, Stars, ContactShadows } from '@react-three/drei'
 import { Component, Suspense, useRef, useEffect } from 'react'
@@ -154,6 +156,8 @@ function Metrics({ onFps }: { onFps: (fps: number) => void }) {
 }
 
 function SceneContents({
+  engine,
+  run,
   tracker,
   objects,
   selectedId,
@@ -168,6 +172,24 @@ function SceneContents({
 }: SceneProps) {
   const aspect = useThree((state) => state.viewport.aspect)
   const camera = useThree((state) => state.camera)
+  const actions = useRef(new GestureActions())
+  useEffect(() => {
+    const controller = actions.current
+    return () => controller.release()
+  }, [selectedId, generation])
+  useEffect(() => {
+    engine.action = (label, hand) => {
+      const selected = objects.find((o) => o.id === selectedId)
+      const nearest =
+        hand && (label === 'point' || label === 'pinch')
+          ? target(objects, camera, hand, tracker.mirror, label === 'pinch')
+          : null
+      actions.current.apply(label, selected, nearest, onSelect, camera, run)
+    }
+    return () => {
+      engine.action = () => {}
+    }
+  }, [engine, objects, selectedId, onSelect, camera, run, tracker])
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   useEffect(() => {
     camera.position.set(5.7, 4.2, 7.5)
@@ -304,6 +326,8 @@ function SceneContents({
 }
 
 type SceneProps = {
+  engine: Recognition
+  run: () => void
   tracker: HandTracking
   running: boolean
   active: boolean

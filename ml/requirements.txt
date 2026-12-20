@@ -1,0 +1,5 @@
+numpy>=1.26,<3
+torch==2.9.1
+onnx==1.19.1
+onnxruntime==1.23.2
+matplotlib>=3.9,<4

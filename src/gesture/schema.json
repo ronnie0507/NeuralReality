@@ -1,0 +1,15 @@
+{
+  "version": "nr-selfie-wrist-mcp9-v1",
+  "labels": [
+    "open_palm",
+    "fist",
+    "pinch",
+    "point",
+    "swipe_left",
+    "swipe_right",
+    "neutral"
+  ],
+  "frames": 30,
+  "features": 67,
+  "maxGapMs": 450
+}

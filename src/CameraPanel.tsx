@@ -16,18 +16,27 @@ const options = {
   mirror: 'Mirror',
   show3D: '3D hands',
 } as const
-export function CameraPanel({ tracker, active }: Props & { active: boolean }) {
+export function CameraPanel({
+  tracker,
+  active,
+  lab = false,
+}: Props & { active: boolean; lab?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const status = useSyncExternalStore(tracker.subscribe, tracker.getSnapshot)
-  const [expanded, expand] = useState(false)
+  const [expanded, expand] = useState(lab)
   const [, refresh] = useReducer((n) => n + 1, 0)
   const live = status.camera === 'Live',
     starting = status.camera === 'Starting'
   useEffect(() => {
+    if (lab) {
+      tracker.preview = true
+      tracker.skeleton = true
+      tracker.mirror = true
+    }
     if (!active) tracker.stop()
     return tracker.stop
-  }, [active, tracker])
+  }, [active, tracker, lab])
   const start = () => {
     expand(true)
     if (video.current && canvas.current)
@@ -36,9 +45,17 @@ export function CameraPanel({ tracker, active }: Props & { active: boolean }) {
   return (
     <section className="camera-panel">
       <div className="camera-heading">
-        <button onClick={() => expand(!expanded)} aria-expanded={expanded}>
-          <Video size={15} /> Hand tracking <span>{expanded ? '−' : '+'}</span>
-        </button>
+        {lab ? (
+          <span>
+            {status.camera} · {status.tracking} · Hands{' '}
+            {status.frame?.hands.length ?? '—'}
+          </span>
+        ) : (
+          <button onClick={() => expand(!expanded)} aria-expanded={expanded}>
+            <Video size={15} /> Hand tracking{' '}
+            <span>{expanded ? '−' : '+'}</span>
+          </button>
+        )}
         {live || starting ? (
           <button className="camera-stop" onClick={tracker.stop}>
             <Square size={11} />
@@ -58,21 +75,23 @@ export function CameraPanel({ tracker, active }: Props & { active: boolean }) {
           <video ref={video} playsInline muted />
           <canvas ref={canvas} aria-label="Hand skeleton" />
         </div>
-        <div className="camera-options">
-          {(Object.keys(options) as (keyof typeof options)[]).map((key) => (
-            <button
-              key={key}
-              aria-pressed={tracker[key]}
-              onClick={() => {
-                tracker[key] = !tracker[key]
-                if (canvas.current) drawHands(canvas.current, tracker)
-                refresh()
-              }}
-            >
-              {options[key]}
-            </button>
-          ))}
-        </div>
+        {!lab && (
+          <div className="camera-options">
+            {(Object.keys(options) as (keyof typeof options)[]).map((key) => (
+              <button
+                key={key}
+                aria-pressed={tracker[key]}
+                onClick={() => {
+                  tracker[key] = !tracker[key]
+                  if (canvas.current) drawHands(canvas.current, tracker)
+                  refresh()
+                }}
+              >
+                {options[key]}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="camera-summary">
           <span>Permission · {status.permission}</span>
           <button
@@ -84,7 +103,7 @@ export function CameraPanel({ tracker, active }: Props & { active: boolean }) {
           </button>
         </div>
         {status.error && <p role="alert">{status.error}</p>}
-        <Telemetry tracker={tracker} />
+        {!lab && <Telemetry tracker={tracker} />}
       </div>
     </section>
   )

@@ -2,3 +2,11 @@ node_modules
 dist
 *.tsbuildinfo
 .DS_Store
+.venv/
+__pycache__/
+ml/data/
+ml/runs/
+public/gesture-model/
+neural-gestures*.json
+*.pt
+*.onnx

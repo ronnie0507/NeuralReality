@@ -16,7 +16,6 @@ import {
   Plus,
   RotateCcw,
   Settings,
-  Shield,
   Sparkles,
   Trash2,
   WandSparkles,
@@ -24,6 +23,9 @@ import {
 import { CameraPanel, Telemetry } from './CameraPanel'
 import { HandTracking } from './handTracking'
 import SceneCanvas from './Scene'
+import { GestureLab } from './gesture/GestureLab'
+import { Recognition } from './gesture/recognition'
+import { Prediction } from './gesture/Prediction'
 import { Transport, Inspector, Parameters } from './PhysicsPanel'
 import {
   initialObjects,
@@ -52,10 +54,15 @@ const shapeNames: Record<Shape, string> = {
 
 export default function App() {
   const [tracker] = useState(() => new HandTracking())
+  const [engine] = useState(() => new Recognition())
+  useEffect(() => engine.connect(tracker), [engine, tracker])
   const [page, setPage] = useState('3D Playground')
   const [objects, setObjects] = useState<SceneObject[]>(initialObjects)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const active = page === '3D Playground'
+  useEffect(() => {
+    if (!active) engine.setManual(true)
+  }, [active, engine])
   const [phase, setPhase] = useState<Phase>('ready')
   const [settings, setSettings] = useState(defaults)
   const [generation, setGeneration] = useState(0)
@@ -303,6 +310,8 @@ export default function App() {
                 <div className="scene-message paused">Simulation paused</div>
               )}
               <SceneCanvas
+                engine={engine}
+                run={() => setPhase('running')}
                 tracker={tracker}
                 active={active}
                 onReady={ready}
@@ -365,7 +374,8 @@ export default function App() {
               reset={reset}
             />
             <div className="panel-scroll" ref={panel}>
-              <CameraPanel tracker={tracker} active={active} />
+              {active && <CameraPanel tracker={tracker} active={active} />}
+              <Prediction engine={engine} />
               <div className="control-section">
                 <div className="section-title">
                   <span>01</span> OBJECTS{' '}
@@ -485,20 +495,14 @@ export default function App() {
                   </strong>
                 </div>
                 <Telemetry tracker={tracker} />
-                <div className="system-row">
-                  <span>
-                    <span className="status-icon blue">
-                      <Shield size={16} />
-                    </span>{' '}
-                    Gesture classifier
-                  </span>
-                  <strong className="disconnected">NOT CONNECTED</strong>
-                </div>
               </div>
             </div>
           </aside>
         </main>
-        {!active && (
+        {page === 'Gesture Lab' && (
+          <GestureLab tracker={tracker} engine={engine} />
+        )}
+        {!active && page !== 'Gesture Lab' && (
           <main className="placeholder-page">
             <motion.div
               initial={{ opacity: 0, y: 12 }}
