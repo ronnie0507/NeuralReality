@@ -16,7 +16,9 @@ export async function openModel(buffer: ArrayBuffer) {
         Float32Array.from(matrix.flat()),
         [1, schema.frames, schema.features],
       )
+      const start = performance.now()
       const output = await session.run({ frames: input })
+      const latency = performance.now() - start
       const scores = Array.from(output.probabilities.data as Float32Array)
       if (
         scores.length !== schema.labels.length ||
@@ -24,7 +26,7 @@ export async function openModel(buffer: ArrayBuffer) {
         Math.abs(scores.reduce((a, b) => a + b, 0) - 1) > 0.001
       )
         throw Error('Invalid probabilities')
-      return scores
+      return { scores, latency }
     },
   }
 }

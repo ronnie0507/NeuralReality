@@ -1,0 +1,300 @@
+import { useEffect, useRef, useState } from 'react'
+import { Mic, MicOff, X } from 'lucide-react'
+import { confirmFirst, intents, parseCommand, type Intent } from './commands'
+import './voice.css'
+import { metrics } from '../analytics/metrics'
+
+type Results = {
+  resultIndex: number
+  results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>
+}
+interface Speech {
+  lang: string
+  continuous: boolean
+  interimResults: boolean
+  onstart: () => void
+  onend: () => void
+  onerror: (e: { error: string }) => void
+  onresult: (e: Results) => void
+  start: () => void
+  abort: () => void
+}
+type Constructor = new () => Speech
+const api = window as Window & {
+  SpeechRecognition?: Constructor
+  webkitSpeechRecognition?: Constructor
+}
+const Recognizer = api.SpeechRecognition ?? api.webkitSpeechRecognition
+const errors: Record<string, string> = {
+  'not-allowed':
+    'Microphone permission denied. Allow microphone access in site settings.',
+  'service-not-allowed': 'Speech recognition is blocked by the browser.',
+  'audio-capture':
+    'No microphone available. Check the input device and other apps.',
+  'no-speech': 'No speech detected. Start again when ready.',
+  network: 'Browser speech service is unavailable. Check your connection.',
+  'language-not-supported':
+    'English speech recognition is unavailable in this browser.',
+  aborted: 'Listening was interrupted.',
+}
+type Outcome = string | { message: string; ok: boolean }
+type Props = {
+  enabled: boolean
+  page: string
+  context: string
+  dispatch: (intent: Intent) => Outcome
+}
+type Entry = { transcript: string; intent: Intent | null; result: string }
+
+export function VoicePanel(props: Props) {
+  const current = useRef(props)
+  current.current = props
+  const [open, show] = useState(false)
+  const [mic, state] = useState<'Off' | 'Starting' | 'Listening'>('Off')
+  const [error, fail] = useState('')
+  const [draft, write] = useState('')
+  const [history, save] = useState<Entry[]>([])
+  const [pending, ask] = useState<{
+    intent: Intent
+    transcript: string
+    context: string
+  } | null>(null)
+  const [processing, process] = useState(false)
+  const instance = useRef<Speech | null>(null)
+  const locked = useRef(false)
+  const timer = useRef(0)
+  const panel = useRef<HTMLDivElement>(null)
+  function record(transcript: string, intent: Intent | null, outcome: Outcome) {
+    const result = typeof outcome === 'string' ? outcome : outcome.message
+    metrics.command(intent, typeof outcome !== 'string' && outcome.ok)
+    save((old) => [{ transcript, intent, result }, ...old].slice(0, 6))
+  }
+  function finish(accept: boolean) {
+    if (!pending) return
+    const { intent, transcript, context } = pending
+    const result = !accept
+      ? 'Cancelled'
+      : context !== current.current.context
+        ? 'Selection or scene changed. Try again.'
+        : current.current.dispatch(intent)
+    record(transcript, intent, result)
+    ask(null)
+    locked.current = false
+  }
+  useEffect(() => {
+    if (!pending) return
+    const id = setTimeout(() => finish(false), 15000)
+    return () => clearTimeout(id)
+  }, [pending])
+  function stop() {
+    const rec = instance.current
+    instance.current = null
+    rec?.abort()
+    state('Off')
+    write('')
+    locked.current = false
+    ask(null)
+  }
+  useEffect(() => {
+    if (!props.enabled) stop()
+  }, [props.enabled])
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) stop()
+    }
+    const outside = (e: PointerEvent) => {
+      if (!locked.current && !panel.current?.contains(e.target as Node))
+        show(false)
+    }
+    document.addEventListener('visibilitychange', hide)
+    document.addEventListener('pointerdown', outside)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      document.removeEventListener('pointerdown', outside)
+      clearTimeout(timer.current)
+      const rec = instance.current
+      instance.current = null
+      rec?.abort()
+    }
+  }, [])
+  function receive(transcript: string) {
+    if (locked.current || !current.current.enabled) return
+    const intent = parseCommand(transcript)
+    process(true)
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => process(false), 400)
+    if (!intent) {
+      record(transcript, null, 'No matching command')
+      return
+    }
+    if (confirmFirst(intent, current.current.page)) {
+      locked.current = true
+      ask({ intent, transcript, context: current.current.context })
+      show(true)
+    } else record(transcript, intent, current.current.dispatch(intent))
+  }
+  function start() {
+    if (!Recognizer || !props.enabled || instance.current) return
+    fail('')
+    state('Starting')
+    try {
+      const rec = new Recognizer()
+      instance.current = rec
+      rec.lang = 'en-US'
+      rec.continuous = true
+      rec.interimResults = true
+      const consumed = new Set<number>()
+      let last = '',
+        time = -Infinity
+      rec.onstart = () => {
+        if (instance.current === rec) state('Listening')
+      }
+      rec.onend = () => {
+        if (instance.current === rec) {
+          instance.current = null
+          state('Off')
+          write('')
+        }
+      }
+      rec.onerror = (e) => {
+        if (instance.current !== rec) return
+        stop()
+        fail(errors[e.error] ?? 'Recognition failed. Try again.')
+        show(true)
+      }
+      rec.onresult = (e) => {
+        if (instance.current !== rec) return
+        let interim = ''
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const result = e.results[i],
+            text = result[0].transcript.trim()
+          if (!result.isFinal) {
+            interim += text + ' '
+            continue
+          }
+          if (consumed.has(i) || !text) continue
+          consumed.add(i)
+          const now = performance.now(),
+            key = parseCommand(text) ?? text
+          if (key === last && now - time < 800) continue
+          last = key
+          time = now
+          receive(text)
+        }
+        write(interim)
+      }
+      rec.start()
+    } catch {
+      stop()
+      fail('Could not start speech recognition. Check microphone permissions.')
+    }
+  }
+  const latest = history[0]
+  return (
+    <div className="voice" ref={panel}>
+      <button
+        className={'voice-trigger ' + (mic !== 'Off' ? 'hearing' : '')}
+        aria-label="Voice control"
+        aria-expanded={open}
+        onClick={() => {
+          if (!pending) show(!open)
+        }}
+      >
+        {mic === 'Off' ? <MicOff size={16} /> : <Mic size={16} />}
+        <span>
+          {processing ? 'Processing…' : mic === 'Off' ? 'Voice' : mic}
+        </span>
+      </button>
+      {open && (
+        <section className="voice-panel" aria-label="Voice commands">
+          <div className="voice-title">
+            <strong>Voice control</strong>
+            <button
+              aria-label="Close voice panel"
+              onClick={() => {
+                finish(false)
+                show(false)
+              }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <p>
+            Microphone · {mic} {processing ? ' · Processing…' : ''}
+          </p>
+          {!props.enabled ? (
+            <p>Disabled in Settings.</p>
+          ) : !Recognizer ? (
+            <p role="alert">
+              This browser does not support Web Speech recognition. Use mouse
+              controls or try another browser.
+            </p>
+          ) : (
+            <>
+              <button className="listen" onClick={mic === 'Off' ? start : stop}>
+                {mic === 'Off' ? 'Start listening' : 'Stop listening'}
+              </button>
+              <p>
+                English commands. Your browser may send audio to its speech
+                service. Neural Reality doesn’t save audio.
+              </p>
+            </>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {pending && (
+            <div
+              className="voice-confirm"
+              role="alertdialog"
+              aria-label="Confirm voice action"
+            >
+              <b>{pending.intent}?</b>
+              <p>{pending.transcript}</p>
+              <button onClick={() => finish(false)}>Cancel</button>
+              <button onClick={() => finish(true)}>Confirm</button>
+            </div>
+          )}
+          <div className="voice-result" aria-live="polite">
+            {draft ||
+              pending?.transcript ||
+              latest?.transcript ||
+              'Say “Create a cube”'}
+            <small>
+              {draft
+                ? 'Hearing speech…'
+                : pending
+                  ? 'Awaiting confirmation'
+                  : latest
+                    ? (latest.intent ?? 'Unknown') + ' · ' + latest.result
+                    : 'Waiting for a command'}
+            </small>
+          </div>
+          <details>
+            <summary>Available commands</summary>
+            <p>
+              {intents
+                .map((i) =>
+                  i === 'AI Analytics'
+                    ? 'Show analytics'
+                    : ['Game Arena', 'Gesture Lab', '3D Playground'].includes(i)
+                      ? 'Open ' + i
+                      : i,
+                )
+                .join(' · ')}
+            </p>
+          </details>
+          {history.length > 0 && (
+            <>
+              <h4>Recent commands</h4>
+              {history.map((entry, i) => (
+                <div className="voice-entry" key={i}>
+                  {entry.transcript}
+                  <small>{entry.result}</small>
+                </div>
+              ))}
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}

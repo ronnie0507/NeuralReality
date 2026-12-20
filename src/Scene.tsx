@@ -1,4 +1,6 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { metrics } from './analytics/metrics'
+import { useBeforePhysicsStep, useAfterPhysicsStep } from '@react-three/rapier'
 import type { HandTracking } from './handTracking'
 import type { Recognition } from './gesture/recognition'
 import { GestureActions, target } from './gesture/actions'
@@ -33,8 +35,21 @@ const ring = Array.from({ length: segments }, (_, i) => {
 })
 
 // Drive the single fixed-step world manually so speed never changes the solver timestep.
-function Clock({ speed, onReady }: { speed: number; onReady: () => void }) {
+export function Clock({
+  speed,
+  onReady,
+}: {
+  speed: number
+  onReady: () => void
+}) {
   const { step } = useRapier()
+  const start = useRef(0)
+  useBeforePhysicsStep(() => {
+    start.current = performance.now()
+  })
+  useAfterPhysicsStep((world) =>
+    metrics.physics(performance.now() - start.current, world.bodies.len()),
+  )
   useEffect(onReady, [onReady])
   useFrame((_, dt) => {
     // A zero step still syncs a position reset while paused.
@@ -140,14 +155,16 @@ function InteractiveObject({
   )
 }
 
-function Metrics({ onFps }: { onFps: (fps: number) => void }) {
+export function Metrics({ onFps }: { onFps: (fps: number) => void }) {
   const frames = useRef(0)
   const time = useRef(0)
   useFrame((_, delta) => {
     frames.current++
     time.current += delta
     if (time.current >= 1) {
-      onFps(Math.round(frames.current / time.current))
+      const fps = frames.current / time.current
+      metrics.measure('fps', fps)
+      onFps(Math.round(fps))
       frames.current = 0
       time.current = 0
     }
@@ -155,55 +172,10 @@ function Metrics({ onFps }: { onFps: (fps: number) => void }) {
   return null
 }
 
-function SceneContents({
-  engine,
-  run,
-  tracker,
-  objects,
-  selectedId,
-  onSelect,
-  rotating,
-  grid,
-  onFps,
-  settings,
-  running,
-  onReady,
-  generation,
-}: SceneProps) {
-  const aspect = useThree((state) => state.viewport.aspect)
-  const camera = useThree((state) => state.camera)
-  const actions = useRef(new GestureActions())
-  useEffect(() => {
-    const controller = actions.current
-    return () => controller.release()
-  }, [selectedId, generation])
-  useEffect(() => {
-    engine.action = (label, hand) => {
-      const selected = objects.find((o) => o.id === selectedId)
-      const nearest =
-        hand && (label === 'point' || label === 'pinch')
-          ? target(objects, camera, hand, tracker.mirror, label === 'pinch')
-          : null
-      actions.current.apply(label, selected, nearest, onSelect, camera, run)
-    }
-    return () => {
-      engine.action = () => {}
-    }
-  }, [engine, objects, selectedId, onSelect, camera, run, tracker])
-  const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
-  useEffect(() => {
-    camera.position.set(5.7, 4.2, 7.5)
-    controls.current?.target.set(0, 1.1, 0)
-    controls.current?.update()
-  }, [generation, camera])
-  useEffect(() => {
-    if (camera instanceof THREE.PerspectiveCamera) {
-      camera.fov = THREE.MathUtils.clamp(54 / aspect, 43, 70)
-      camera.updateProjectionMatrix()
-    }
-  }, [aspect, camera])
+export function Environment({ grid }: { grid: boolean }) {
   return (
     <>
+      {' '}
       <color attach="background" args={['#080d1c']} />
       <fog attach="fog" args={['#080d1c', 11, 28]} />
       <ambientLight intensity={0.7} color="#8299d9" />
@@ -251,6 +223,74 @@ function SceneContents({
           infiniteGrid
         />
       )}
+    </>
+  )
+}
+
+function SceneContents({
+  active,
+  gestureInput,
+  engine,
+  run,
+  tracker,
+  objects,
+  selectedId,
+  onSelect,
+  rotating,
+  grid,
+  onFps,
+  settings,
+  running,
+  onReady,
+  generation,
+}: SceneProps) {
+  const aspect = useThree((state) => state.viewport.aspect)
+  const camera = useThree((state) => state.camera)
+  const actions = useRef(new GestureActions())
+  useEffect(() => {
+    const controller = actions.current
+    return () => controller.release()
+  }, [selectedId, generation])
+  useEffect(() => {
+    if (!active) return
+    engine.action = (label, hand) => {
+      if (label) gestureInput()
+      const selected = objects.find((o) => o.id === selectedId)
+      const nearest =
+        hand && (label === 'point' || label === 'pinch')
+          ? target(objects, camera, hand, tracker.mirror, label === 'pinch')
+          : null
+      actions.current.apply(label, selected, nearest, onSelect, camera, run)
+    }
+    return () => {
+      engine.action = () => {}
+    }
+  }, [
+    active,
+    gestureInput,
+    engine,
+    objects,
+    selectedId,
+    onSelect,
+    camera,
+    run,
+    tracker,
+  ])
+  const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
+  useEffect(() => {
+    camera.position.set(5.7, 4.2, 7.5)
+    controls.current?.target.set(0, 1.1, 0)
+    controls.current?.update()
+  }, [generation, camera])
+  useEffect(() => {
+    if (camera instanceof THREE.PerspectiveCamera) {
+      camera.fov = THREE.MathUtils.clamp(54 / aspect, 43, 70)
+      camera.updateProjectionMatrix()
+    }
+  }, [aspect, camera])
+  return (
+    <>
+      <Environment grid={grid} />
       <ContactShadows
         position={[0, floor + 0.005, 0]}
         opacity={0.45}
@@ -326,6 +366,7 @@ function SceneContents({
 }
 
 type SceneProps = {
+  gestureInput: () => void
   engine: Recognition
   run: () => void
   tracker: HandTracking
@@ -342,7 +383,7 @@ type SceneProps = {
   onFps: (fps: number) => void
 }
 
-class SceneErrorBoundary extends Component<
+export class SceneErrorBoundary extends Component<
   { children: ReactNode; onError: () => void },
   { failed: boolean }
 > {

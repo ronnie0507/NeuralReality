@@ -1,0 +1,363 @@
+.arena {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 26px 0;
+  position: relative;
+  font:
+    13px 'DM Sans',
+    sans-serif;
+}
+.arena-bar,
+.arena-tools,
+.strike-brand,
+.arena-foot,
+.levels,
+.target-key,
+.match-stats,
+.arena button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.arena-bar {
+  padding: 0 0 13px;
+}
+.strike-brand {
+  font:
+    700 16px 'Space Grotesk',
+    sans-serif;
+  letter-spacing: 0.08em;
+  gap: 5px;
+}
+.strike-brand svg,
+.strike-brand span,
+.arena .eyebrow {
+  color: #76e7ff;
+}
+.strike-brand svg {
+  margin-right: 6px;
+}
+.difficulty {
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: #282247;
+  color: #c6afff;
+  font-size: 11px;
+}
+.arena-tools {
+  margin-left: auto;
+  gap: 6px;
+}
+.arena button {
+  display: inline-flex;
+  justify-content: center;
+  border: 1px solid #33415b;
+  color: #c6d9ec;
+  background: #111c2e;
+  border-radius: 7px;
+  padding: 9px;
+  font-weight: 600;
+}
+.arena button:hover:enabled,
+.arena button[aria-pressed='true'] {
+  background: #18354a;
+  border-color: #70dcff;
+  color: #83e7ff;
+}
+.arena-tools svg {
+  width: 16px;
+  height: 16px;
+}
+.range {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  border: 1px solid #2e485e;
+  border-radius: 13px;
+  background: #070e1e;
+  isolation: isolate;
+}
+.aim-zone {
+  position: absolute;
+  inset: 0;
+  cursor: none;
+  touch-action: none;
+  z-index: 3;
+}
+.reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: #e2ffff;
+  pointer-events: none;
+  filter: drop-shadow(0 0 4px #009acf);
+}
+.reticle.armed {
+  color: #ffcb61;
+  filter: drop-shadow(0 0 6px orange);
+}
+.arena-foot {
+  justify-content: space-between;
+  min-height: 44px;
+  color: #9cb5ca;
+  font-size: 11px;
+  flex-wrap: wrap;
+  padding: 7px 0;
+}
+.arena-foot button {
+  padding: 5px 9px;
+}
+.arena-camera {
+  position: absolute;
+  z-index: 10;
+  bottom: 65px;
+  right: 32px;
+  width: min(300px, 90%);
+  padding: 14px;
+  background: #0c1626;
+  border: 1px solid #415370;
+  border-radius: 8px;
+}
+.arena-camera .camera-panel {
+  padding: 10px 0;
+}
+.brief {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 6%;
+  overflow: auto;
+  background: linear-gradient(
+    90deg,
+    #081123ef 0%,
+    #081123ae 38%,
+    transparent 72%
+  );
+}
+.brief h1 {
+  font:
+    700 clamp(52px, min(7vw, 11vh), 110px)/0.86 'Space Grotesk',
+    sans-serif;
+  letter-spacing: -0.065em;
+  margin: clamp(15px, 3vh, 32px) 0;
+  color: #f0f9ff;
+}
+.brief em {
+  color: #6ee4ff;
+  text-shadow: 0 0 40px #37bbfb33;
+  font-style: normal;
+}
+.brief p {
+  max-width: min(380px, 54%);
+  line-height: 1.6;
+  color: #b3c6dc;
+  font-size: 14px;
+}
+.target-key {
+  font-weight: 600;
+  text-transform: capitalize;
+  margin: 16px 0 24px;
+  gap: 17px;
+  font-size: 12px;
+}
+.levels {
+  width: min(320px, 100%);
+  margin-bottom: 12px;
+}
+.levels button {
+  flex: 1;
+}
+.arena button.play {
+  padding: 13px 24px;
+  width: min(320px, 100%);
+  background: #79eaff;
+  color: #072136;
+  border-color: #96f7ff;
+  font-size: 14px;
+  box-shadow: 0 4px 30px #41e1ff22;
+}
+.arena button.play:hover:enabled {
+  background: #b6f4ff;
+  color: #102e45;
+}
+.match-stats {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  top: 3%;
+  pointer-events: none;
+  z-index: 2;
+  text-transform: uppercase;
+  color: #809dbc;
+  letter-spacing: 0.12em;
+  font-size: 10px;
+  text-align: center;
+  justify-content: space-around;
+}
+.match-stats strong {
+  display: block;
+  font:
+    600 clamp(18px, 2vw, 32px) 'Space Grotesk',
+    sans-serif;
+  color: #e6f9ff;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.match-stats > div:first-child strong {
+  color: #7deaff;
+  animation: score 0.22s ease-out;
+}
+.match-stats .urgent strong {
+  color: #ff937b;
+  animation: pulse 0.6s infinite alternate;
+}
+.countdown,
+.end-screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: #060c1aa3;
+  z-index: 4;
+}
+.countdown {
+  font:
+    700 110px 'Space Grotesk',
+    sans-serif;
+  color: #82eaff;
+  animation: score 0.55s;
+}
+.end-screen {
+  backdrop-filter: blur(8px);
+  animation: fadeIn 0.3s;
+  overflow: auto;
+}
+.end-screen > div {
+  width: min(440px, 94%);
+  padding: 32px;
+  background: #0d192cf2;
+  border-radius: 15px;
+  border: 1px solid #42718b;
+}
+.end-screen small {
+  color: #73e3ff;
+  letter-spacing: 0.18em;
+}
+.end-screen h2 {
+  font:
+    600 44px 'Space Grotesk',
+    sans-serif;
+  letter-spacing: -0.04em;
+  margin: 8px 0 20px;
+}
+.end-screen button {
+  margin: 5px;
+}
+.results {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  color: #9db1c6;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.results b {
+  display: block;
+  font-size: 18px;
+  color: white;
+}
+.points-pop {
+  display: block;
+  white-space: nowrap;
+  color: #adfaff;
+  font:
+    bold 22px 'Space Grotesk',
+    sans-serif;
+  text-shadow: 0 0 10px #48c2ff;
+  animation: points 0.55s ease-out forwards;
+}
+@keyframes points {
+  to {
+    transform: translateY(-42px);
+    opacity: 0;
+  }
+}
+@keyframes score {
+  from {
+    transform: scale(1.25);
+    opacity: 0.4;
+  }
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+@media (max-width: 850px) {
+  .arena {
+    padding: 12px 10px 0;
+  }
+  .arena-foot {
+    font-size: 10px;
+  }
+  .match-stats {
+    font-size: 8px;
+    gap: 3px;
+  }
+  .brief p {
+    max-width: 80%;
+  }
+}
+@media (max-width: 580px) {
+  .arena .difficulty {
+    display: none;
+  }
+  .strike-brand {
+    font-size: 12px;
+  }
+  .strike-brand svg {
+    display: none;
+  }
+  .brief {
+    background: #081123c9;
+  }
+  .brief p {
+    max-width: 100%;
+  }
+  .target-key {
+    gap: 8px;
+    font-size: 11px;
+  }
+  .arena-foot {
+    gap: 4px;
+  }
+  .arena-tools button {
+    padding: 7px;
+  }
+  .match-stats strong {
+    font-size: 16px;
+  }
+}
+@media (max-height: 610px) {
+  .brief {
+    justify-content: flex-start;
+  }
+  .arena-bar {
+    padding-bottom: 5px;
+  }
+  .arena {
+    padding-top: 5px;
+  }
+}

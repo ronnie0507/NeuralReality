@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { labels, title } from './features'
 import type { Recognition, Report } from './recognition'
 const pct = (x: number) => (x * 100).toFixed(1) + '%'
@@ -68,6 +68,9 @@ function Chart({
   report: Report
   metric: 'Loss' | 'Accuracy'
 }) {
+  const [hover, setHover] = useState<number | null>(null)
+  const index = hover ?? (report.bestEpoch || report.history.length) - 1
+  const value = report.history[index]
   const max =
     metric === 'Accuracy'
       ? 1
@@ -78,7 +81,23 @@ function Chart({
   return (
     <div>
       <b>{metric}</b>
-      <svg viewBox="0 0 320 132" role="img" aria-label={metric + ' by epoch'}>
+      <svg
+        viewBox="0 0 320 132"
+        role="img"
+        aria-label={metric + ' by epoch'}
+        onPointerMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect()
+          const f = Math.min(
+            1,
+            Math.max(
+              0,
+              (((e.clientX - rect.left) / rect.width) * 320 - 36) / 274,
+            ),
+          )
+          setHover(Math.round(f * (report.history.length - 1)))
+        }}
+        onPointerLeave={() => setHover(null)}
+      >
         <path d="M36 8 V110 H310" stroke="#435570" fill="none" />
         <g fill="#99b7d1" fontSize={10}>
           <text x="2" y="14">
@@ -108,13 +127,74 @@ function Chart({
           />
         ))}
       </svg>
+      {value && (
+        <p>
+          Epoch {index + 1} · Train{' '}
+          {metric === 'Accuracy'
+            ? pct(value.trainAccuracy)
+            : value.trainLoss.toFixed(4)}{' '}
+          · Validation{' '}
+          {metric === 'Accuracy'
+            ? pct(value.validationAccuracy)
+            : value.validationLoss.toFixed(4)}
+        </p>
+      )}
     </div>
+  )
+}
+
+// A missing or partial report should never turn into an evaluation chart.
+function hasEvaluation({ history, test, sizes }: Report) {
+  if (
+    !sizes?.test ||
+    !Array.isArray(history) ||
+    !history.length ||
+    !history.every((h) =>
+      [
+        'trainLoss',
+        'validationLoss',
+        'trainAccuracy',
+        'validationAccuracy',
+      ].every((k) => Number.isFinite(h?.[k])),
+    )
+  )
+    return false
+  if (
+    !Array.isArray(test?.mostConfused) ||
+    !Array.isArray(test.confusion) ||
+    test.confusion.length !== labels.length
+  )
+    return false
+  let total = 0,
+    correct = 0
+  for (const [i, label] of labels.entries()) {
+    const row = test.confusion[i],
+      m = test.perClass?.[label]
+    if (
+      !Array.isArray(row) ||
+      row.length !== labels.length ||
+      !row.every((v) => Number.isInteger(v) && v >= 0)
+    )
+      return false
+    if (
+      !m ||
+      ![m.precision, m.recall, m.f1].every(
+        (v) => Number.isFinite(v) && v >= 0 && v <= 1,
+      ) ||
+      m.support !== row.reduce((a, b) => a + b, 0)
+    )
+      return false
+    total += m.support
+    correct += row[i]
+  }
+  return (
+    total === sizes.test && Math.abs(correct / total - test.accuracy) < 1e-6
   )
 }
 
 export function Evaluation({ engine }: Props) {
   const { report } = useSyncExternalStore(engine.subscribe, engine.snapshot)
-  if (!report)
+  if (!report || !hasEvaluation(report))
     return (
       <section>
         <h2>Model evaluation</h2>
@@ -148,9 +228,9 @@ export function Evaluation({ engine }: Props) {
           <thead>
             <tr>
               <th>Gesture</th>
-              {labels.map((l, i) => (
+              {labels.map((l) => (
                 <th key={l} title={l}>
-                  {i + 1}
+                  {title(l)}
                 </th>
               ))}
               <th>Precision</th>

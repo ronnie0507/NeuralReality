@@ -128,7 +128,8 @@ def main():
         expected = deployed(test).numpy()
     results = metrics(y[parts["test"]], expected.argmax(1))
     small = min(report["counts"].values()) < 50 or min(m["support"] for m in results["perClass"].values()) < 5
-    summary = dict(run=run_id, schema=SCHEMA, data=report, sizes={k:len(v) for k,v in parts.items()},
+    summary = dict(run=run_id, schema=SCHEMA, parameters=sum(p.numel() for p in model.parameters()),
+                   data=report, sizes={k:len(v) for k,v in parts.items()},
                    pilot=small, bestEpoch=best_epoch, history=history, test=results)
     write(run/"evaluation.json", summary)
     print("Small pilot only. Accuracy is not reliable." if small else "Held-out session results")

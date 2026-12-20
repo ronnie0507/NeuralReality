@@ -24,11 +24,17 @@ import { CameraPanel, Telemetry } from './CameraPanel'
 import { HandTracking } from './handTracking'
 import SceneCanvas from './Scene'
 import { GestureLab } from './gesture/GestureLab'
+import { VoicePanel } from './voice/VoicePanel'
+import { metrics } from './analytics/metrics'
+import { Analytics, LivePerformance } from './analytics/Analytics'
+import { Arena } from './arena/Arena'
+import { navigation, type Intent } from './voice/commands'
 import { Recognition } from './gesture/recognition'
 import { Prediction } from './gesture/Prediction'
 import { Transport, Inspector, Parameters } from './PhysicsPanel'
 import {
   initialObjects,
+  impulse,
   defaults,
   resetBody,
   spawnObject,
@@ -53,13 +59,30 @@ const shapeNames: Record<Shape, string> = {
 }
 
 export default function App() {
+  const [voiceEnabled, enableVoice] = useState(() => {
+    try {
+      return localStorage.getItem('nr.voice') !== 'off'
+    } catch {
+      return true
+    }
+  })
+  const [source, input] = useState('')
+  const gameCommand = useRef<((intent: Intent) => string) | null>(null)
   const [tracker] = useState(() => new HandTracking())
+  useEffect(() => metrics.attach(), [])
+  useEffect(
+    () =>
+      tracker.onFrame((frame) => metrics.measure('tracking', frame.latency)),
+    [tracker],
+  )
   const [engine] = useState(() => new Recognition())
   useEffect(() => engine.connect(tracker), [engine, tracker])
   const [page, setPage] = useState('3D Playground')
   const [objects, setObjects] = useState<SceneObject[]>(initialObjects)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const active = page === '3D Playground'
+  const arena = page === 'Game Arena'
+  const leaveGame = useCallback(() => setPage('3D Playground'), [])
   useEffect(() => {
     if (!active) engine.setManual(true)
   }, [active, engine])
@@ -70,6 +93,8 @@ export default function App() {
   const ready = useCallback(() => setLoaded(true), [])
   const [rotating, setRotating] = useState(true)
   const [grid, setGrid] = useState(true)
+  const [liveStats, toggleStats] = useState(false)
+  useEffect(() => toggleStats(false), [page])
   const [fps, setFps] = useState<number | null>(null)
   const [sceneError, setSceneError] = useState(false)
   const [envOpen, setEnvOpen] = useState(false)
@@ -100,6 +125,10 @@ export default function App() {
       setSelectedId(null)
     }
   }
+  function clearObjects() {
+    setObjects([])
+    setSelectedId(null)
+  }
   const reset = () => {
     setObjects(initialObjects())
     setGeneration((n) => n + 1)
@@ -113,6 +142,78 @@ export default function App() {
     setSettings((current) => ({ ...current, [key]: value }))
     if (key === 'friction' || key === 'restitution')
       setObjects((current) => current.map((o) => ({ ...o, [key]: value })))
+  }
+  function dispatch(intent: Intent, method = 'Voice') {
+    const done = (result: string) => {
+      input(method)
+      return { message: result, ok: true }
+    }
+    if (navigation.includes(intent)) {
+      setPage(intent)
+      setMobileNav(false)
+      return done('Opened ' + intent)
+    }
+    if (intent === 'Toggle camera') {
+      if (!tracker.toggle) return 'Open the playground or Gesture Lab first'
+      return done(tracker.toggle())
+    }
+    if (intent.endsWith(' game')) {
+      if (!gameCommand.current) return 'Open Game Arena first'
+      const response = gameCommand.current(intent)
+      return [
+        'Game paused',
+        'Game resumed',
+        'Game closed',
+        'Countdown started',
+      ].includes(response)
+        ? done(response)
+        : response
+    }
+    if (!active) return 'Enter the playground first'
+    if (!loaded || sceneError) return 'Scene is unavailable'
+    switch (intent) {
+      case 'Spawn cube':
+      case 'Spawn sphere':
+      case 'Spawn torus':
+        if (objects.length >= MAX_OBJECTS) return 'Object limit reached'
+        spawn(intent.slice(6) as Shape)
+        return done('Object added')
+      case 'Delete selected object':
+        if (!selected) return 'Select an object first'
+        removeSelected()
+        return done('Removed ' + selected.shape + ' #' + selected.id)
+      case 'Clear all objects':
+        clearObjects()
+        return done('Scene cleared')
+      case 'Reset scene':
+        reset()
+        return done('Scene restored')
+      case 'Pause simulation':
+        setPhase('paused')
+        return done('Paused')
+      case 'Resume simulation':
+        setPhase('running')
+        return done('Running')
+      case 'Increase gravity':
+      case 'Decrease gravity': {
+        const gravity = Math.min(
+          25,
+          Math.max(
+            0,
+            settings.gravity + (intent === 'Increase gravity' ? 1 : -1),
+          ),
+        )
+        changeSetting('gravity', gravity)
+        return done(gravity.toFixed(2) + ' m/s²')
+      }
+      case 'Launch selected object':
+        if (!selected) return 'Select an object first'
+        return impulse(selected, [0, 1, 0], () => setPhase('running'))
+          ? done('Launched')
+          : 'Release the held object first'
+      default:
+        return 'Command unavailable'
+    }
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -134,7 +235,14 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell" ref={shellRef}>
+    <div
+      className="app-shell"
+      ref={shellRef}
+      onClickCapture={(e) => {
+        if (!(e.target as Element).closest('.voice'))
+          input(e.detail === 0 ? 'Keyboard' : 'Mouse')
+      }}
+    >
       <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
         <div className="brand">
           <div className="brand-mark">
@@ -201,6 +309,17 @@ export default function App() {
             <strong>{page}</strong>
           </div>
           <div className="topbar-actions">
+            <VoicePanel
+              page={page}
+              enabled={voiceEnabled}
+              context={[
+                page,
+                selectedId,
+                generation,
+                ...objects.map((o) => o.id),
+              ].join(':')}
+              dispatch={dispatch}
+            />
             <div className="env-select-wrap">
               <button
                 className="environment-select"
@@ -310,6 +429,7 @@ export default function App() {
                 <div className="scene-message paused">Simulation paused</div>
               )}
               <SceneCanvas
+                gestureInput={() => input('Gesture')}
                 engine={engine}
                 run={() => setPhase('running')}
                 tracker={tracker}
@@ -390,7 +510,16 @@ export default function App() {
                       disabled={
                         !loaded || sceneError || objects.length >= MAX_OBJECTS
                       }
-                      onClick={() => spawn(shape)}
+                      onClick={() =>
+                        dispatch(
+                          shape === 'cube'
+                            ? 'Spawn cube'
+                            : shape === 'sphere'
+                              ? 'Spawn sphere'
+                              : 'Spawn torus',
+                          'Mouse',
+                        )
+                      }
                     >
                       <div className={`shape-glyph ${shape}`}>
                         {shape === 'cube' ? (
@@ -428,13 +557,7 @@ export default function App() {
                   <button onClick={removeSelected} disabled={!selected}>
                     <Trash2 size={15} /> Remove
                   </button>
-                  <button
-                    onClick={() => {
-                      setObjects([])
-                      setSelectedId(null)
-                    }}
-                    disabled={!objects.length}
-                  >
+                  <button onClick={clearObjects} disabled={!objects.length}>
                     Clear all
                   </button>
                 </div>
@@ -502,31 +625,83 @@ export default function App() {
         {page === 'Gesture Lab' && (
           <GestureLab tracker={tracker} engine={engine} />
         )}
-        {!active && page !== 'Gesture Lab' && (
+        {page === 'Settings' && (
           <main className="placeholder-page">
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="placeholder-content"
-            >
-              <div className="placeholder-icon">
-                {(() => {
-                  const Icon = nav.find((n) => n.label === page)?.icon || Box
-                  return <Icon size={32} />
-                })()}
-              </div>
-              <div className="eyebrow">NEURAL REALITY / WORKSPACE</div>
-              <h1>{page}</h1>
+            <section className="voice-settings">
+              <h1>Voice control</h1>
               <p>
-                This space is being prepared for the next phase of Neural
-                Reality.
+                Enable the microphone shortcut for English voice commands.
+                Listening starts only when you press Start listening. Your
+                browser may process speech through its own service.
               </p>
-              <span className="milestone-badge">COMING IN NEXT MILESTONE</span>
-              <button onClick={() => setPage('3D Playground')}>
-                Return to 3D Playground <span>↗</span>
+              <button
+                aria-pressed={voiceEnabled}
+                onClick={() => {
+                  enableVoice(!voiceEnabled)
+                  try {
+                    localStorage.setItem(
+                      'nr.voice',
+                      voiceEnabled ? 'off' : 'on',
+                    )
+                  } catch {
+                    /* Setting stays in memory when storage is disabled. */
+                  }
+                }}
+              >
+                {voiceEnabled
+                  ? 'Disable voice control'
+                  : 'Enable voice control'}
               </button>
-            </motion.div>
+            </section>
           </main>
+        )}
+        {arena && (
+          <Arena
+            tracker={tracker}
+            engine={engine}
+            commands={gameCommand}
+            input={input}
+            exit={leaveGame}
+            onFps={setFps}
+          />
+        )}
+        {page === 'AI Analytics' && (
+          <Analytics engine={engine} tracker={tracker} />
+        )}
+        {!active &&
+          !arena &&
+          page !== 'Gesture Lab' &&
+          page !== 'Settings' &&
+          page !== 'AI Analytics' && (
+            <main className="placeholder-page">
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="placeholder-content"
+              >
+                <div className="placeholder-icon">
+                  {(() => {
+                    const Icon = nav.find((n) => n.label === page)?.icon || Box
+                    return <Icon size={32} />
+                  })()}
+                </div>
+                <div className="eyebrow">NEURAL REALITY / WORKSPACE</div>
+                <h1>{page}</h1>
+                <p>
+                  This space is being prepared for the next phase of Neural
+                  Reality.
+                </p>
+                <span className="milestone-badge">
+                  COMING IN NEXT MILESTONE
+                </span>
+                <button onClick={() => setPage('3D Playground')}>
+                  Return to 3D Playground <span>↗</span>
+                </button>
+              </motion.div>
+            </main>
+          )}
+        {liveStats && (active || arena) && (
+          <LivePerformance tracker={tracker} />
         )}
         <footer className="statusbar">
           <div>
@@ -534,23 +709,37 @@ export default function App() {
             <span>
               {sceneError
                 ? 'RENDER UNAVAILABLE'
-                : !active
+                : !active && !arena
                   ? 'STANDBY'
                   : !loaded
                     ? 'LOADING'
                     : 'RENDERING'}
             </span>
             <i />
-            <span>
-              {!active || sceneError || fps === null ? 'FPS —' : `${fps} FPS`}
-            </span>
+            {active || arena ? (
+              <button
+                className="live-toggle"
+                aria-label="Live performance"
+                aria-expanded={liveStats}
+                onClick={() => toggleStats(!liveStats)}
+              >
+                <Activity size={12} />
+                {sceneError || fps === null ? 'FPS —' : fps + ' FPS'}
+              </button>
+            ) : (
+              <span>FPS —</span>
+            )}
             <i />
-            <span>{objects.length} OBJECTS</span>
+            <span>{arena ? 'NEURAL STRIKE' : objects.length + ' OBJECTS'}</span>
             <i />
             <span>{environment.toUpperCase()}</span>
           </div>
           <div>
-            NEURAL REALITY <span>© 2026</span>
+            {source ? (
+              <span className="last-input">LAST INPUT · {source}</span>
+            ) : (
+              'NEURAL REALITY'
+            )}
           </div>
         </footer>
       </div>

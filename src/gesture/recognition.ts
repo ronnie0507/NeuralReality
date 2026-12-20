@@ -1,9 +1,12 @@
 import type { HandTracking, Hand } from '../handTracking'
+import { metrics } from '../analytics/metrics'
 import type { openModel } from './runtime'
 import { labels, Window30 } from './features'
 import schema from './schema.json'
 
 export type Report = {
+  bestEpoch: number
+  parameters?: number
   run: string
   schema: typeof schema
   pilot: boolean
@@ -159,16 +162,17 @@ export class Recognition {
       const token = generation
       busy = true
       try {
-        const scores = await session.predict(window30.matrix())
+        const { scores, latency } = await session.predict(window30.matrix())
         if (token !== generation || signal.aborted) return
         const confidence = Math.max(...scores)
         const label = labels[scores.indexOf(confidence)]
         const prediction = {
           label,
           confidence,
-          latency: performance.now() - now,
+          latency,
         }
         const trigger = this.gate.check(label, confidence, now)
+        metrics.prediction(prediction)
         this.update({
           prediction,
           history: [prediction, ...this.state.history].slice(0, 6),

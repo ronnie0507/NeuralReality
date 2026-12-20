@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Euler, Quaternion } from 'three'
 import { ArrowUp, Move, Pause, Play, RotateCcw, X } from 'lucide-react'
 import {
+  impulse,
   type defaults,
   type Phase,
   type SceneObject,
@@ -173,12 +174,6 @@ export function Inspector({
   run: () => void
 }) {
   const [direction, setDirection] = useState('+X')
-  function impulse([x, y, z]: Vector) {
-    const body = object.body.current
-    if (!body) return
-    body.applyImpulse({ x: x * 4, y: y * 6, z: z * 4 }, true)
-    run()
-  }
   return (
     <div className="selected-card">
       <div className="selected-card-top">
@@ -210,7 +205,7 @@ export function Inspector({
         change={(v) => edit('restitution', v)}
       />
       <div className="impulses">
-        <button onClick={() => impulse([0, 1, 0])}>
+        <button onClick={() => impulse(object, [0, 1, 0], run)}>
           <ArrowUp size={13} />
           Launch
         </button>
@@ -223,7 +218,7 @@ export function Inspector({
             <option key={d}>{d}</option>
           ))}
         </select>
-        <button onClick={() => impulse(directions[direction])}>
+        <button onClick={() => impulse(object, directions[direction], run)}>
           <Move size={12} />
           Push
         </button>

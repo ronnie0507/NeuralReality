@@ -36,6 +36,17 @@ function createObject(
   }
 }
 export type SceneObject = ReturnType<typeof createObject>
+export function impulse(
+  object: SceneObject,
+  [x, y, z]: Vector,
+  run: () => void,
+) {
+  const body = object.body.current
+  if (!body?.isValid() || !body.isDynamic()) return false
+  body.applyImpulse({ x: x * 4, y: y * 6, z: z * 4 }, true)
+  run()
+  return true
+}
 export const initialObjects = () => [
   createObject(1, 'cube', 1.45, defaults),
   createObject(2, 'sphere', 1.85, defaults),

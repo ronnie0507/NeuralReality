@@ -59,6 +59,7 @@ const absolute = (path: string) => new URL(path, document.baseURI).href
 
 // One instance per playground. Frame readers run at inference speed, UI subscribers at most 5 Hz.
 export class HandTracking {
+  toggle?:()=>string
   latest: TrackingFrame | null = null
   connections: typeof HandLandmarker.HAND_CONNECTIONS = []
   preview = true

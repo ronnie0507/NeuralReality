@@ -42,6 +42,22 @@ export function CameraPanel({
     if (video.current && canvas.current)
       void tracker.start(video.current, canvas.current)
   }
+  useEffect(() => {
+    tracker.toggle = () => {
+      if (
+        tracker.getSnapshot().camera === 'Live' ||
+        tracker.getSnapshot().camera === 'Starting'
+      ) {
+        tracker.stop()
+        return 'Camera stopped'
+      }
+      start()
+      return 'Camera requested'
+    }
+    return () => {
+      tracker.toggle = undefined
+    }
+  }, [tracker])
   return (
     <section className="camera-panel">
       <div className="camera-heading">
