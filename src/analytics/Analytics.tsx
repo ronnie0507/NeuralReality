@@ -564,14 +564,14 @@ export function Analytics({
             <div className="eyebrow">GESTURE LSTM · {status.toUpperCase()}</div>
             <h2>Model architecture</h2>
             <p>
-              Two recurrent layers · 64 hidden units · 32-unit ReLU head · seven
-              classes
+              Two recurrent layers · 64 hidden units · 32-unit ReLU head ·{' '}
+              {report?.starter ? 'five active classes' : 'seven classes'}
             </p>
             <Facts
               data={{
-                'Input frames': 30,
+                'Input frames': report?.starter ? report.window : 30,
                 'Features per frame': 67,
-                'Gesture classes': labels.length,
+                'Gesture classes': report?.starter ? 5 : labels.length,
                 'Trainable parameters': score(report?.parameters ?? 69639),
               }}
             />

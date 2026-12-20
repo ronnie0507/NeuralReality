@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Download, Trash2, Plus, Circle, Square, ListVideo } from 'lucide-react'
 import { CameraPanel } from '../CameraPanel'
 import type { HandTracking } from '../handTracking'
-import { labels, title, Window30, type Sample } from './features'
+import { labels, title, GestureWindow, type Sample } from './features'
 import { recordings, exportData } from './dataset'
 import './lab.css'
 import { Prediction, Evaluation } from './Prediction'
@@ -74,7 +74,7 @@ export function GestureLab({
       )
       return () => clearTimeout(timer)
     }
-    const sequence = new Window30()
+    const sequence = new GestureWindow()
     let finished = false
     return tracker.onFrame((frame) => {
       if (finished) return

@@ -19,6 +19,7 @@ export type Hand = {
   confidence: number | null
 }
 export type TrackingFrame = {
+  aspect?: number
   timestamp: number
   hands: Hand[]
   latency: number
@@ -259,8 +260,9 @@ export class HandTracking {
           // Ignore isolated shader warm-up spikes. Five consecutive slow
           // detections put sustained throughput below 12 samples per second.
           slowFrames = gpu && frame.latency > 90 ? slowFrames + 1 : 0
+          frame.aspect = overlay.width / overlay.height
           this.latest = frame
-          drawHands(overlay, this)
+          if (!overlay.closest('[hidden]')) drawHands(overlay, this)
           this.frames.forEach((fn) => fn(frame))
           if (lastResult - lastPublish >= 200) {
             lastPublish = lastResult

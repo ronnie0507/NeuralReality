@@ -35,7 +35,8 @@ export function features(frame: TrackingFrame) {
     ? { values, hand: handedness, time: frame.timestamp }
     : null
 }
-export class Window30 {
+export class GestureWindow {
+  constructor(readonly length = schema.frames) {}
   rows: NonNullable<ReturnType<typeof features>>[] = []
   clear() {
     this.rows = []
@@ -52,15 +53,17 @@ export class Window30 {
     )
       this.clear()
     if (row) this.rows.push(row)
-    if (this.rows.length > schema.frames) this.rows.shift()
+    if (this.rows.length > this.length) this.rows.shift()
     return this.rows.length
   }
-  matrix() {
+  matrix(yScale = 1) {
     return this.rows.map(({ values }, i) => {
       const last = this.rows[Math.max(0, i - 1)].values
-      return [...values, values[63] - last[63], values[64] - last[64]].map(
-        Math.fround,
-      )
+      const row = [...values, values[63] - last[63], values[64] - last[64]]
+      if (yScale !== 1) {
+        for (let i = 1; i < 63; i += 3) row[i] *= yScale
+      }
+      return row.map(Math.fround)
     })
   }
 }

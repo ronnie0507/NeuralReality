@@ -100,6 +100,21 @@
   color: #ffcb61;
   filter: drop-shadow(0 0 6px orange);
 }
+.reticle.armed::after {
+  content: 'OPEN TO FIRE';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 100%;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.arena button.hand-start {
+  width: min(320px, 100%);
+  margin-top: 10px;
+}
 .arena-foot {
   justify-content: space-between;
   min-height: 44px;
@@ -115,6 +130,8 @@
   position: absolute;
   z-index: 10;
   bottom: 65px;
+  max-height: calc(100% - 70px);
+  overflow: auto;
   right: 32px;
   width: min(300px, 90%);
   padding: 14px;
@@ -131,7 +148,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: safe center;
   padding: 24px 6%;
   overflow: auto;
   background: linear-gradient(

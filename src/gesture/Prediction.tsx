@@ -11,7 +11,9 @@ export function Prediction({ engine, lab = false }: Props & { lab?: boolean }) {
     <div className="gesture-mode">
       <div className="lab-row">
         <strong>{state.status}</strong>
-        <span>{state.frames}/30</span>
+        <span>
+          {state.frames}/{report?.starter ? report.window : 30}
+        </span>
       </div>
       {!lab && (
         <div className="take-buttons">
@@ -54,7 +56,7 @@ export function Prediction({ engine, lab = false }: Props & { lab?: boolean }) {
       {!lab && !state.manual && (
         <p>
           Point or pinch near an object to select. Fist holds it, an open palm
-          releases it, and swipes push it.
+          releases it.{!report?.starter && ' Swipe to push it.'}
         </p>
       )}
     </div>
@@ -194,6 +196,25 @@ function hasEvaluation({ history, test, sizes }: Report) {
 
 export function Evaluation({ engine }: Props) {
   const { report } = useSyncExternalStore(engine.subscribe, engine.snapshot)
+  if (report?.starter) {
+    const total = (counts: Record<string, number>) =>
+      Object.values(counts).reduce((a, b) => a + b, 0)
+    return (
+      <section>
+        <h2>Starter LSTM · public landmarks</h2>
+        <p>
+          Trained on {total(report.trainingImages).toLocaleString()} individual
+          hand poses and {total(report.trainingWindows)} short motion windows.
+          No independent webcam test score is available. Swipe controls require
+          personal training.
+        </p>
+        <p>
+          Use Guided set to collect all seven gestures. Your verified personal
+          model takes priority after training and reload.
+        </p>
+      </section>
+    )
+  }
   if (!report || !hasEvaluation(report))
     return (
       <section>

@@ -72,11 +72,16 @@ export function Arena({
   const [camera, expand] = useState(false)
   const cursor = useRef<HTMLDivElement>(null)
   const aim = useRef({ x: 0, y: 0 })
+  const failed = useCallback(() => fail(true), [])
   const loaded = useCallback(() => setReady(true), [])
   const playing = s.phase === 'PLAYING',
     paused = s.phase === 'PAUSED',
     intro = s.phase === 'READY'
   const available = !!model.report && model.status !== 'Inference failed'
+  function toggleHands() {
+    enable(!hands)
+    expand(!hands)
+  }
   function move(x: number, y: number) {
     x = Math.max(-1, Math.min(1, x))
     y = Math.max(-1, Math.min(1, y))
@@ -165,12 +170,42 @@ export function Arena({
   }, [game, commands, exit, input])
   useEffect(() => {
     if (!hands || !available) return
-    engine.setManual(false)
+    engine.setManual(false, true)
+    let target: { x: number; y: number } | null = null
+    let last = 0,
+      animation = 0
+    // Interpolate between camera frames. Use the displayed position for hit tests.
+    function follow(now: number) {
+      animation = 0
+      if (!target) return
+      const dx = target.x - aim.current.x,
+        dy = target.y - aim.current.y
+      const distance = Math.hypot(dx, dy)
+      if (distance < 0.004) return
+      const dt = Math.max(0, now - last) / 1000
+      last = now
+      const alpha = 1 - Math.exp(-dt * Math.min(55, 14 + distance * 155))
+      move(aim.current.x + dx * alpha, aim.current.y + dy * alpha)
+      animation = requestAnimationFrame(follow)
+    }
     const off = tracker.onFrame((frame) => {
-      if (frame.hands.length !== 1 || game.snapshot().phase !== 'PLAYING')
+      if (frame.hands.length !== 1 || !playing) {
+        target = null
         return
-      const finger = frame.hands[0].image[8]
-      move((tracker.mirror ? 1 - finger.x : finger.x) * 2 - 1, 1 - 2 * finger.y)
+      }
+      // The index fingertip folds during a pinch. Anchor aim to the knuckles.
+      const p = frame.hands[0].image
+      const x = (p[5].x + p[9].x + p[13].x + p[17].x) / 4
+      const y = (p[5].y + p[9].y + p[13].y + p[17].y) / 4
+      const clamp = (v: number) => Math.max(-1, Math.min(1, v))
+      target = {
+        x: clamp((x - 0.5) * (tracker.mirror ? -3.4 : 3.4)),
+        y: clamp((0.5 - y) * 3.2),
+      }
+      if (!animation) {
+        last = performance.now()
+        animation = requestAnimationFrame(follow)
+      }
     })
     engine.action = (label) => {
       if (!label || game.snapshot().phase !== 'PLAYING') {
@@ -191,12 +226,14 @@ export function Arena({
     }
     return () => {
       off()
+      cancelAnimationFrame(animation)
       engine.setManual(true)
       engine.action = () => {}
     }
-  }, [tracker, engine, hands, game, input, available])
+  }, [tracker, engine, hands, game, input, available, playing])
   useEffect(() => {
-    if (!playing) cursor.current?.classList.remove('armed')
+    if (playing) expand(false)
+    else cursor.current?.classList.remove('armed')
   }, [playing])
   const result = s.result
   return (
@@ -240,12 +277,7 @@ export function Arena({
         </div>
       </header>
       <div className="range">
-        <Field
-          game={game}
-          loaded={loaded}
-          failed={() => fail(true)}
-          onFps={onFps}
-        />
+        <Field game={game} loaded={loaded} failed={failed} onFps={onFps} />
         {!intro && !result && (
           <div className="match-stats">
             <div>
@@ -277,7 +309,9 @@ export function Arena({
         <div
           className="aim-zone"
           hidden={!playing}
-          onPointerMove={point}
+          onPointerMove={(e) => {
+            if (!hands || tracker.latest?.hands.length !== 1) point(e)
+          }}
           onPointerDown={(e) => {
             if (e.button !== 0) return
             point(e)
@@ -297,9 +331,9 @@ export function Arena({
               <em>STRIKE</em>
             </h1>
             <p>
-              Aim with your mouse and click to fire. Lead moving targets
-              slightly. Each hit raises your multiplier up to 5×. A missed shot
-              resets it.
+              {hands
+                ? 'Move one hand to aim. Touch thumb to index in an OK sign with three fingers up. When the crosshair turns gold, open your palm to fire.'
+                : 'Aim with your mouse and click to fire. Lead moving targets slightly. Each hit raises your multiplier up to 5×. A missed shot resets it.'}
             </p>
             <div className="target-key">
               {(Object.keys(values) as Kind[]).map((k) => (
@@ -327,6 +361,12 @@ export function Arena({
               <Play size={16} />
               {ready ? 'Start game' : 'Loading arena…'}
             </button>
+            {available && (
+              <button className="hand-start" onClick={toggleHands}>
+                <Hand size={16} />
+                {hands ? 'Switch to mouse' : 'Enable hand controls'}
+              </button>
+            )}
           </section>
         )}
         {s.phase === 'COUNTDOWN' && (
@@ -374,18 +414,16 @@ export function Arena({
         )}
       </div>
       <footer className="arena-foot">
-        <span>Click · Fire　 P · Pause　 R · Restart　 Esc · Pause / exit</span>
+        <span>
+          {hands ? 'Pinch · Arm　 Open · Fire' : 'Click · Fire'}　 P · Pause　 R
+          · Restart　 Esc · Pause / exit
+        </span>
         {available ? (
-          <button
-            aria-pressed={hands}
-            onClick={() => {
-              enable(!hands)
-              expand(!hands)
-            }}
-          >
+          <button aria-pressed={hands} onClick={toggleHands}>
             <Hand size={14} />
             {hands
-              ? 'Gestures · ' + (model.stable ?? 'Waiting')
+              ? 'Gestures · ' +
+                (model.stable?.replaceAll('_', ' ') ?? 'Waiting')
               : 'Use gestures'}
           </button>
         ) : (
@@ -398,10 +436,10 @@ export function Arena({
       {hands && available && (
         <aside className="arena-camera" hidden={!camera}>
           <p>
-            Aim with your index finger. Pinch to arm, then open your palm to
-            fire. Swipe for a directional shot.
+            Move your hand to aim. Pinch to arm, then open your palm to fire.
+            {!model.report?.starter && ' Swipe for a directional shot.'}
           </p>
-          <CameraPanel tracker={tracker} active />
+          <CameraPanel tracker={tracker} active autoStart />
           <button onClick={() => expand(false)}>Hide panel</button>
         </aside>
       )}

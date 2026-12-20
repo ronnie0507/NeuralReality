@@ -2,7 +2,7 @@ import * as ort from 'onnxruntime-web/wasm'
 import binary from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm?url'
 import schema from './schema.json'
 
-export async function openModel(buffer: ArrayBuffer) {
+export async function openModel(buffer: ArrayBuffer, frames = schema.frames) {
   ort.env.wasm.numThreads = 1
   ort.env.wasm.wasmPaths = { wasm: new URL(binary, document.baseURI).href }
   const session = await ort.InferenceSession.create(buffer, {
@@ -14,7 +14,7 @@ export async function openModel(buffer: ArrayBuffer) {
       const input = new ort.Tensor(
         'float32',
         Float32Array.from(matrix.flat()),
-        [1, schema.frames, schema.features],
+        [1, frames, schema.features],
       )
       const start = performance.now()
       const output = await session.run({ frames: input })

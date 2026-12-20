@@ -1,4 +1,10 @@
-import { Suspense, useCallback, useRef, useSyncExternalStore } from 'react'
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
   BallCollider,
@@ -307,7 +313,7 @@ function World({ game, onReady }: { game: Match; onReady: () => void }) {
     </>
   )
 }
-export function Field({
+export const Field = memo(function Field({
   game,
   loaded,
   failed,
@@ -336,4 +342,4 @@ export function Field({
       </Canvas>
     </SceneErrorBoundary>
   )
-}
+})

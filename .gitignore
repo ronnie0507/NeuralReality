@@ -10,3 +10,4 @@ public/gesture-model/
 neural-gestures*.json
 *.pt
 *.onnx
+!/public/strike-model/*.onnx

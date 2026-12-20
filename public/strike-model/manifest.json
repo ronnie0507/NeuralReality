@@ -1,0 +1,44 @@
+{
+  "run": "20261220T100034561081Z",
+  "schema": {
+    "version": "nr-selfie-wrist-mcp9-v1",
+    "labels": [
+      "open_palm",
+      "fist",
+      "pinch",
+      "point",
+      "swipe_left",
+      "swipe_right",
+      "neutral"
+    ],
+    "frames": 30,
+    "features": 67,
+    "maxGapMs": 450
+  },
+  "starter": true,
+  "pilot": true,
+  "window": 3,
+  "parameters": 69639,
+  "trainingImages": {
+    "open_palm": 2618,
+    "fist": 784,
+    "pinch": 1327,
+    "point": 1052,
+    "neutral": 3606
+  },
+  "validationImages": {
+    "open_palm": 513,
+    "fist": 161,
+    "pinch": 265,
+    "point": 211,
+    "neutral": 727
+  },
+  "trainingWindows": {
+    "open_palm": 82,
+    "fist": 42,
+    "pinch": 41,
+    "point": 30,
+    "neutral": 162
+  },
+  "onnxMaxError": 1.8917489796876907e-10
+}

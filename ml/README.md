@@ -1,8 +1,9 @@
 # Neural Reality gesture training
 
-The web app collects one hand at a time. The only classifiers supported here are
-the locally trained seven-class LSTM and its verified ONNX export. Until a
-verified export exists, recognition stays unavailable and the mouse works.
+Neural Strike ships with a [starter LSTM](../public/strike-model/NOTICE.md).
+It supports pinch and open palm for gameplay immediately. No personal clips
+are needed to play. A verified seven-class personal model takes priority when
+available. The steps below are for recording and training that personal model.
 
 ## Record
 

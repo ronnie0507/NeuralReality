@@ -1,10 +1,11 @@
 import type { HandTracking, Hand } from '../handTracking'
 import { metrics } from '../analytics/metrics'
 import type { openModel } from './runtime'
-import { labels, Window30 } from './features'
+import { labels, GestureWindow } from './features'
 import schema from './schema.json'
 
 export type Report = {
+  starter?: false
   bestEpoch: number
   parameters?: number
   run: string
@@ -22,10 +23,16 @@ export type Report = {
     >
   }
 }
+type StarterReport = Pick<Report, 'run' | 'schema' | 'pilot' | 'parameters'> & {
+  starter: true
+  window: 3
+  trainingImages: Record<string, number>
+  trainingWindows: Record<string, number>
+}
 export type Decision = { label: string; confidence: number; latency: number }
 type Snapshot = {
   status: string
-  report: Report | null
+  report: Report | StarterReport | null
   prediction: Decision | null
   history: Decision[]
   frames: number
@@ -39,10 +46,11 @@ export class Gate {
   latched = ''
   last = -Infinity
   reset() {
+    this.last = -Infinity
     this.candidate = this.latched = ''
     this.streak = 0
   }
-  check(label: string, confidence: number, now: number) {
+  check(label: string, confidence: number, now: number, arena = false) {
     if (confidence < 0.75) {
       this.candidate = ''
       this.streak = 0
@@ -50,8 +58,12 @@ export class Gate {
     }
     this.streak = this.candidate === label ? this.streak + 1 : 1
     this.candidate = label
-    if (this.streak < 3 || label === this.latched) return false
-    if (label !== 'neutral' && label !== 'open_palm' && now - this.last < 850)
+    if (this.streak < (arena ? 2 : 3) || label === this.latched) return false
+    if (
+      label !== 'neutral' &&
+      label !== 'open_palm' &&
+      now - this.last < (arena ? 210 : 850)
+    )
       return false
     this.latched = label
     if (label !== 'neutral') this.last = now
@@ -83,7 +95,9 @@ export class Recognition {
     this.listeners.forEach((fn) => fn())
   }
   private gate = new Gate()
-  setManual = (manual: boolean) => {
+  private arena = false
+  setManual = (manual: boolean, arena = false) => {
+    this.arena = arena
     this.action(null)
     this.gate.reset()
     this.update({ manual, stable: null })
@@ -91,7 +105,7 @@ export class Recognition {
   connect(tracker: HandTracking) {
     const controller = new AbortController()
     const { signal } = controller
-    const window30 = new Window30()
+    let sequence = new GestureWindow()
     let session: Awaited<ReturnType<typeof openModel>> | undefined
     let generation = 0,
       busy = false,
@@ -101,53 +115,66 @@ export class Recognition {
       window.clearTimeout(timeout)
       generation++
       this.gate.reset()
-      if (!keepFirst) window30.clear()
+      if (!keepFirst) sequence.clear()
       this.action(null)
       if (this.state.frames || this.state.prediction)
         this.update({ frames: 0, prediction: null, stable: null })
     }
-    const load = async () => {
+    const load = async (directory: 'gesture-model' | 'strike-model') => {
       try {
-        const result = await fetch('/gesture-model/manifest.json', {
+        const result = await fetch('/' + directory + '/manifest.json', {
           cache: 'no-store',
           signal,
         })
         if (
-          result.status === 404 ||
+          !result.ok ||
           result.headers.get('content-type')?.includes('text/html')
-        ) {
-          if (!signal.aborted) this.update({ status: 'Model not loaded' })
-          return
-        }
-        if (!result.ok) throw Error('Manifest unavailable')
-        const report: Report = await result.json()
+        )
+          throw Error('Manifest unavailable')
+        const report: Report | StarterReport = await result.json()
         if (
           JSON.stringify(report.schema) !== JSON.stringify(schema) ||
+          (report.starter
+            ? report.window !== 3 || directory !== 'strike-model'
+            : directory !== 'gesture-model') ||
           !/^\d+T\d+Z$/.test(report.run)
         )
           throw Error('Incompatible model')
         const { openModel } = await import('./runtime')
-        const response = await fetch('/gesture-model/' + report.run + '.onnx', {
-          signal,
-        })
+        const response = await fetch(
+          '/' + directory + '/' + report.run + '.onnx',
+          {
+            signal,
+          },
+        )
         if (!response.ok) throw Error('Model unavailable')
-        session = await openModel(await response.arrayBuffer())
+        sequence = new GestureWindow(
+          report.starter ? report.window : schema.frames,
+        )
+        session = await openModel(await response.arrayBuffer(), sequence.length)
         if (signal.aborted) {
           void session.release()
           return
         }
         this.update({
           report,
-          status: report.pilot ? 'Pilot model' : 'Model ready',
+          status: report.starter
+            ? 'Starter model ready'
+            : report.pilot
+              ? 'Pilot model'
+              : 'Model ready',
         })
       } catch {
-        if (!signal.aborted) this.update({ status: 'Model load failed' })
+        if (signal.aborted) return
+        if (directory === 'gesture-model') {
+          void load('strike-model')
+        } else this.update({ status: 'Model load failed' })
       }
     }
-    void load()
+    void load('gesture-model')
     const off = tracker.onFrame(async (frame) => {
       if (!session) return
-      const count = window30.push(frame)
+      const count = sequence.push(frame)
       if (!count) {
         reset()
         return
@@ -157,12 +184,23 @@ export class Recognition {
       timeout = window.setTimeout(reset, schema.maxGapMs)
       if (count !== this.state.frames) this.update({ frames: count })
       const now = performance.now()
-      if (count < 30 || busy || now - last < 100) return
+      if (
+        count < sequence.length ||
+        busy ||
+        now - last < (this.arena ? 28 : 100)
+      )
+        return
       last = now
       const token = generation
       busy = true
       try {
-        const { scores, latency } = await session.predict(window30.matrix())
+        // The starter graph expects a 16:9 frame. Preserve the recording
+        // schema for personal models, even on 4:3 and portrait cameras.
+        const yScale =
+          this.state.report?.starter && frame.aspect ? 16 / 9 / frame.aspect : 1
+        const { scores, latency } = await session.predict(
+          sequence.matrix(yScale),
+        )
         if (token !== generation || signal.aborted) return
         const confidence = Math.max(...scores)
         const label = labels[scores.indexOf(confidence)]
@@ -171,12 +209,15 @@ export class Recognition {
           confidence,
           latency,
         }
-        const trigger = this.gate.check(label, confidence, now)
+        const trigger = this.gate.check(label, confidence, now, this.arena)
         metrics.prediction(prediction)
         this.update({
           prediction,
           history: [prediction, ...this.state.history].slice(0, 6),
-          stable: this.gate.streak >= 3 ? this.gate.candidate : null,
+          stable:
+            this.gate.streak >= (this.arena ? 2 : 3)
+              ? this.gate.candidate
+              : null,
         })
         if (trigger && !this.state.manual && label !== 'neutral')
           this.action(label, frame.hands[0])

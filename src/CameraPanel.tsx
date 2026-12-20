@@ -20,7 +20,8 @@ export function CameraPanel({
   tracker,
   active,
   lab = false,
-}: Props & { active: boolean; lab?: boolean }) {
+  autoStart = false,
+}: Props & { active: boolean; lab?: boolean; autoStart?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const status = useSyncExternalStore(tracker.subscribe, tracker.getSnapshot)
@@ -54,10 +55,12 @@ export function CameraPanel({
       start()
       return 'Camera requested'
     }
+    const timer = autoStart ? window.setTimeout(start, 0) : undefined
     return () => {
+      window.clearTimeout(timer)
       tracker.toggle = undefined
     }
-  }, [tracker])
+  }, [tracker, autoStart])
   return (
     <section className="camera-panel">
       <div className="camera-heading">
