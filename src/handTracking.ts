@@ -59,7 +59,7 @@ const absolute = (path: string) => new URL(path, document.baseURI).href
 
 // One instance per playground. Frame readers run at inference speed, UI subscribers at most 5 Hz.
 export class HandTracking {
-  toggle?:()=>string
+  toggle?: () => string
   latest: TrackingFrame | null = null
   connections: typeof HandLandmarker.HAND_CONNECTIONS = []
   preview = true
@@ -174,14 +174,18 @@ export class HandTracking {
         },
         { signal },
       )
+      let gpu = false,
+        slowFrames = 0
       const watchdog = window.setInterval(() => {
         const now = performance.now()
         if (document.hidden) return
         if (track.readyState === 'ended' || now - lastVideo > 8000)
           fail(interrupted)
+        else if (gpu && ready && busy && now - lastResult > 10000) fallback()
         else if (now - lastResult > 30000) fail(modelError, true)
       }, 1000)
       signal.addEventListener('abort', () => clearInterval(watchdog))
+
       video.srcObject = stream
       await video.play()
       if (signal.aborted) return
@@ -190,7 +194,8 @@ export class HandTracking {
         tracking: 'Loading',
         resolution: video.videoWidth + ' × ' + video.videoHeight,
       })
-      const worker = new Worker(new URL('hand-worker.js', document.baseURI))
+      const workerURL = new URL('hand-worker.js', document.baseURI)
+      let worker = new Worker(workerURL)
       let ready = false,
         busy = false,
         callback = 0,
@@ -206,56 +211,84 @@ export class HandTracking {
         worker.postMessage({ type: 'stop' })
         window.setTimeout(() => worker.terminate(), 500)
       })
-      worker.onerror = (e) => {
-        e.preventDefault()
-        fail(modelError, true)
-      }
-      worker.onmessage = ({ data }) => {
-        if (signal.aborted) return
-        if (data.type === 'error') {
-          console.warn('Hand Landmarker:', data.detail)
-          fail(
-            data.stage === 'model'
-              ? modelError
-              : 'Hand tracking was interrupted. Restart the camera.',
-            true,
-          )
-          return
-        }
+      // A blocked GPU call cannot process messages. Replace just the worker,
+      // preserving the camera stream and allowing at most one CPU retry.
+      const fallback = () => {
+        if (!gpu || signal.aborted) return
+        gpu = ready = busy = false
         lastResult = performance.now()
-        if (data.type === 'ready') {
-          ready = true
-          this.connections = data.connections
-          return
-        }
-        busy = false
-        const frame: TrackingFrame = data
-        this.latest = frame
-        drawHands(overlay, this)
-        this.frames.forEach((fn) => fn(frame))
-        if (lastResult - lastPublish >= 200) {
-          lastPublish = lastResult
-          this.update({
-            frame,
-            fps,
-            tracking: frame.hands.length ? 'Tracking' : 'Searching',
-            resolution: video.videoWidth + ' × ' + video.videoHeight,
-          })
+        this.latest = null
+        this.update({ frame: null, tracking: 'Loading' })
+        worker.onmessage = null
+        worker.onerror = null
+        worker.terminate()
+        try {
+          worker = new Worker(workerURL)
+          initialize(true)
+        } catch {
+          fail(modelError, true)
         }
       }
-      worker.postMessage({
-        type: 'init',
-        bundle: absolute(bundle),
-        model: absolute('hand_landmarker.task'),
-        simd: {
-          wasmLoaderPath: absolute(simdLoader),
-          wasmBinaryPath: absolute(simdBinary),
-        },
-        scalar: {
-          wasmLoaderPath: absolute(scalarLoader),
-          wasmBinaryPath: absolute(scalarBinary),
-        },
-      })
+      const initialize = (cpuOnly: boolean) => {
+        worker.onerror = (e) => {
+          e.preventDefault()
+          fail(modelError, true)
+        }
+        worker.onmessage = ({ data }) => {
+          if (signal.aborted) return
+          if (data.type === 'error') {
+            console.warn('Hand Landmarker:', data.detail)
+            fail(
+              data.stage === 'model'
+                ? modelError
+                : 'Hand tracking was interrupted. Restart the camera.',
+              true,
+            )
+            return
+          }
+          lastResult = performance.now()
+          if (data.type === 'ready') {
+            gpu = data.delegate === 'GPU'
+            ready = true
+            this.connections = data.connections
+            return
+          }
+          busy = false
+          const frame: TrackingFrame = data
+          gpu = frame.delegate === 'GPU'
+          // Ignore isolated shader warm-up spikes. Five consecutive slow
+          // detections put sustained throughput below 12 samples per second.
+          slowFrames = gpu && frame.latency > 90 ? slowFrames + 1 : 0
+          this.latest = frame
+          drawHands(overlay, this)
+          this.frames.forEach((fn) => fn(frame))
+          if (lastResult - lastPublish >= 200) {
+            lastPublish = lastResult
+            this.update({
+              frame,
+              fps,
+              tracking: frame.hands.length ? 'Tracking' : 'Searching',
+              resolution: video.videoWidth + ' × ' + video.videoHeight,
+            })
+          }
+          if (slowFrames >= 5) fallback()
+        }
+        worker.postMessage({
+          type: 'init',
+          cpuOnly,
+          bundle: absolute(bundle),
+          model: absolute('hand_landmarker.task'),
+          simd: {
+            wasmLoaderPath: absolute(simdLoader),
+            wasmBinaryPath: absolute(simdBinary),
+          },
+          scalar: {
+            wasmLoaderPath: absolute(scalarLoader),
+            wasmBinaryPath: absolute(scalarBinary),
+          },
+        })
+      }
+      initialize(false)
       function schedule() {
         callback = useVideoFrames
           ? video.requestVideoFrameCallback(tick)
@@ -278,6 +311,7 @@ export class HandTracking {
         }
         if (!ready || busy) return
         busy = true
+        const destination = worker
         if (
           overlay.width !== video.videoWidth ||
           overlay.height !== video.videoHeight
@@ -287,13 +321,15 @@ export class HandTracking {
         }
         createImageBitmap(video)
           .then((bitmap) => {
-            if (signal.aborted) {
+            if (signal.aborted || destination !== worker) {
               bitmap.close()
               return
             }
             worker.postMessage({ bitmap, timestamp }, [bitmap])
           })
-          .catch(() => fail(interrupted))
+          .catch(() => {
+            if (destination === worker) fail(interrupted)
+          })
       }
       schedule()
     } catch (e) {

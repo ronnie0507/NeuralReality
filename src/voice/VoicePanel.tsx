@@ -1,3 +1,4 @@
+import type { Notify } from '../experience/Systems'
 import { useEffect, useRef, useState } from 'react'
 import { Mic, MicOff, X } from 'lucide-react'
 import { confirmFirst, intents, parseCommand, type Intent } from './commands'
@@ -39,6 +40,10 @@ const errors: Record<string, string> = {
 }
 type Outcome = string | { message: string; ok: boolean }
 type Props = {
+  open: boolean
+  show: (open: boolean) => void
+  onStatus: (value: string) => void
+  notify: Notify
   enabled: boolean
   page: string
   context: string
@@ -49,9 +54,22 @@ type Entry = { transcript: string; intent: Intent | null; result: string }
 export function VoicePanel(props: Props) {
   const current = useRef(props)
   current.current = props
-  const [open, show] = useState(false)
+  const { open, show, onStatus } = props
   const [mic, state] = useState<'Off' | 'Starting' | 'Listening'>('Off')
   const [error, fail] = useState('')
+  useEffect(
+    () =>
+      onStatus(
+        !props.enabled
+          ? 'Disabled'
+          : !Recognizer
+            ? 'Unsupported'
+            : error
+              ? 'Error'
+              : mic,
+      ),
+    [mic, error, onStatus, props.enabled],
+  )
   const [draft, write] = useState('')
   const [history, save] = useState<Entry[]>([])
   const [pending, ask] = useState<{
@@ -67,6 +85,10 @@ export function VoicePanel(props: Props) {
   function record(transcript: string, intent: Intent | null, outcome: Outcome) {
     const result = typeof outcome === 'string' ? outcome : outcome.message
     metrics.command(intent, typeof outcome !== 'string' && outcome.ok)
+    current.current.notify(
+      (intent ?? 'Voice') + ' · ' + result,
+      typeof outcome === 'string' || !outcome.ok,
+    )
     save((old) => [{ transcript, intent, result }, ...old].slice(0, 6))
   }
   function finish(accept: boolean) {
@@ -96,7 +118,10 @@ export function VoicePanel(props: Props) {
     ask(null)
   }
   useEffect(() => {
-    if (!props.enabled) stop()
+    if (!props.enabled) {
+      stop()
+      fail('')
+    }
   }, [props.enabled])
   useEffect(() => {
     const hide = () => {
@@ -106,9 +131,14 @@ export function VoicePanel(props: Props) {
       if (!locked.current && !panel.current?.contains(e.target as Node))
         show(false)
     }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !locked.current) show(false)
+    }
+    document.addEventListener('keydown', escape)
     document.addEventListener('visibilitychange', hide)
     document.addEventListener('pointerdown', outside)
     return () => {
+      document.removeEventListener('keydown', escape)
       document.removeEventListener('visibilitychange', hide)
       document.removeEventListener('pointerdown', outside)
       clearTimeout(timer.current)
@@ -192,9 +222,15 @@ export function VoicePanel(props: Props) {
   const latest = history[0]
   return (
     <div className="voice" ref={panel}>
+      {!open && draft && (
+        <div className="voice-draft" role="status">
+          {draft}
+        </div>
+      )}
       <button
         className={'voice-trigger ' + (mic !== 'Off' ? 'hearing' : '')}
         aria-label="Voice control"
+        title="Voice control"
         aria-expanded={open}
         onClick={() => {
           if (!pending) show(!open)
@@ -202,7 +238,7 @@ export function VoicePanel(props: Props) {
       >
         {mic === 'Off' ? <MicOff size={16} /> : <Mic size={16} />}
         <span>
-          {processing ? 'Processing…' : mic === 'Off' ? 'Voice' : mic}
+          {processing ? 'Processing…' : mic === 'Off' ? 'Voice control' : mic}
         </span>
       </button>
       {open && (
@@ -257,7 +293,11 @@ export function VoicePanel(props: Props) {
             {draft ||
               pending?.transcript ||
               latest?.transcript ||
-              'Say “Create a cube”'}
+              (props.page === 'Game Arena'
+                ? 'Say “Start game”'
+                : props.page === '3D Playground'
+                  ? 'Say “Create a cube”'
+                  : 'Say “Enter playground”')}
             <small>
               {draft
                 ? 'Hearing speech…'

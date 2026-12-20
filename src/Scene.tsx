@@ -5,8 +5,16 @@ import type { HandTracking } from './handTracking'
 import type { Recognition } from './gesture/recognition'
 import { GestureActions, target } from './gesture/actions'
 import { HandVisualization3D } from './HandVisualization3D'
-import { Grid, OrbitControls, Stars, ContactShadows } from '@react-three/drei'
-import { Component, Suspense, useRef, useEffect } from 'react'
+import {
+  Grid,
+  OrbitControls,
+  Stars,
+  Sparkles,
+  Environment as StudioLight,
+  Lightformer,
+  RoundedBox,
+} from '@react-three/drei'
+import { Component, memo, Suspense, useRef, useEffect } from 'react'
 import type { ComponentRef, ReactNode } from 'react'
 import * as THREE from 'three'
 
@@ -74,6 +82,11 @@ function InteractiveObject({
   const { body, shape, mass, friction, restitution } = object
   const material = useRef<THREE.MeshStandardMaterial>(null)
   const flash = useRef(0)
+  const hovering = useRef(false)
+  const indicator = useRef<THREE.Group>(null)
+  useEffect(() => {
+    if (selected) flash.current = 0.75
+  }, [selected])
   useEffect(() => {
     const rb = body.current
     if (!rb) return
@@ -97,61 +110,129 @@ function InteractiveObject({
   useFrame((_, dt) => {
     if (!material.current) return
     flash.current = Math.max(0, flash.current - dt * 2.6)
-    material.current.emissiveIntensity =
-      (selected ? 0.48 : 0.14) + flash.current
+    const active = selected || hovering.current
+    material.current.emissiveIntensity = THREE.MathUtils.damp(
+      material.current.emissiveIntensity,
+      (active ? 0.39 : 0.07) + flash.current,
+      14,
+      dt,
+    )
+    const marker = indicator.current
+    if (marker && body.current?.isValid()) {
+      marker.visible = active
+      if (active) {
+        const p = body.current.translation()
+        marker.position.set(p.x, floor + 0.025, p.z)
+        marker.rotation.y += dt * 0.55
+        marker.scale.setScalar((selected ? 1.19 : 0.99) + flash.current * 0.42)
+      }
+    }
   })
   return (
-    <RigidBody
-      ref={body}
-      position={object.position}
-      colliders={false}
-      ccd
-      linearDamping={0.07}
-      angularDamping={0.22}
-      onCollisionEnter={() => {
-        flash.current = 0.52
-      }}
-    >
-      {shape === 'cube' ? (
-        <CuboidCollider args={[0.64, 0.64, 0.64]} />
-      ) : shape === 'sphere' ? (
-        <BallCollider args={[0.9]} />
-      ) : (
-        ring
-      )}
-      <mesh
-        castShadow
-        receiveShadow
-        onClick={(e) => {
-          e.stopPropagation()
-          if (e.button === 0 && e.delta <= 4) onSelect(object.id)
+    <>
+      <group ref={indicator} visible={false}>
+        <mesh rotation-x={-Math.PI / 2} raycast={() => null}>
+          <ringGeometry args={[0.94, 0.96, 80]} />
+          <meshBasicMaterial
+            color={object.color}
+            depthWrite={false}
+            transparent
+            opacity={0.72}
+          />
+        </mesh>
+        {[0, 1, 2, 3].map((i) => (
+          <mesh key={i} rotation-x={-Math.PI / 2} raycast={() => null}>
+            <ringGeometry
+              args={[1.02, 1.065, 16, 1, (i * Math.PI) / 2, 0.76]}
+            />
+            <meshBasicMaterial color="#a8ecff" transparent opacity={0.85} />
+          </mesh>
+        ))}
+      </group>
+      <RigidBody
+        ref={body}
+        position={object.position}
+        colliders={false}
+        ccd
+        linearDamping={0.07}
+        angularDamping={0.22}
+        onCollisionEnter={() => {
+          flash.current = 0.52
         }}
       >
-        {shape === 'cube' && <boxGeometry args={[1.28, 1.28, 1.28]} />}
-        {shape === 'sphere' && <icosahedronGeometry args={[0.9, 3]} />}
-        {shape === 'torus' && <torusGeometry args={[0.8, 0.25, 20, 80]} />}
-        <meshStandardMaterial
-          ref={material}
-          color={object.color}
-          metalness={0.52}
-          roughness={0.27}
-          flatShading={shape === 'sphere'}
-          emissive={object.color}
-        />
-        {selected && (
-          <mesh scale={1.12} raycast={() => null}>
-            <sphereGeometry args={[shape === 'sphere' ? 0.9 : 1.04, 20, 12]} />
-            <meshBasicMaterial
-              color="#7beaff"
-              wireframe
-              transparent
-              opacity={0.22}
-              depthWrite={false}
-            />
-          </mesh>
+        {shape === 'cube' ? (
+          <CuboidCollider args={[0.64, 0.64, 0.64]} />
+        ) : shape === 'sphere' ? (
+          <BallCollider args={[0.9]} />
+        ) : (
+          ring
         )}
-      </mesh>
-    </RigidBody>
+        <group
+          onPointerOver={(e) => {
+            e.stopPropagation()
+            hovering.current = true
+          }}
+          onPointerOut={() => {
+            hovering.current = false
+          }}
+          onClick={(e) => {
+            e.stopPropagation()
+            if (e.button === 0 && e.delta <= 4) onSelect(object.id)
+          }}
+        >
+          {shape === 'cube' ? (
+            <RoundedBox
+              args={[1.28, 1.28, 1.28]}
+              radius={0.105}
+              smoothness={3}
+              castShadow
+              receiveShadow
+            >
+              <meshStandardMaterial
+                ref={material}
+                color={object.color}
+                metalness={0.66}
+                roughness={0.24}
+                emissive={object.color}
+              />
+            </RoundedBox>
+          ) : (
+            <mesh castShadow receiveShadow>
+              {shape === 'sphere' ? (
+                <sphereGeometry args={[0.9, 48, 32]} />
+              ) : (
+                <torusGeometry args={[0.8, 0.25, 24, 80]} />
+              )}
+              <meshStandardMaterial
+                ref={material}
+                color={object.color}
+                metalness={0.6}
+                roughness={0.21}
+                emissive={object.color}
+              />
+            </mesh>
+          )}
+          {selected && (
+            <mesh scale={1.035} raycast={() => null}>
+              {shape === 'sphere' ? (
+                <sphereGeometry args={[0.9, 32, 20]} />
+              ) : shape === 'cube' ? (
+                <boxGeometry args={[1.28, 1.28, 1.28]} />
+              ) : (
+                <torusGeometry args={[0.8, 0.264, 24, 80]} />
+              )}
+              <meshBasicMaterial
+                color="#a1efff"
+                side={THREE.BackSide}
+                transparent
+                opacity={0.57}
+                depthWrite={false}
+              />
+            </mesh>
+          )}
+        </group>
+      </RigidBody>
+    </>
   )
 }
 
@@ -159,6 +240,11 @@ export function Metrics({ onFps }: { onFps: (fps: number) => void }) {
   const frames = useRef(0)
   const time = useRef(0)
   useFrame((_, delta) => {
+    if (delta > 0.5) {
+      frames.current = 0
+      time.current = 0
+      return
+    }
     frames.current++
     time.current += delta
     if (time.current >= 1) {
@@ -175,7 +261,6 @@ export function Metrics({ onFps }: { onFps: (fps: number) => void }) {
 export function Environment({ grid }: { grid: boolean }) {
   return (
     <>
-      {' '}
       <color attach="background" args={['#080d1c']} />
       <fog attach="fog" args={['#080d1c', 11, 28]} />
       <ambientLight intensity={0.7} color="#8299d9" />
@@ -186,6 +271,9 @@ export function Environment({ grid }: { grid: boolean }) {
         color="#e0f5ff"
         castShadow
         shadow-mapSize={[1024, 1024]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.018}
+        shadow-radius={3}
       />
       <pointLight
         position={[-4, 3, 2]}
@@ -276,12 +364,29 @@ function SceneContents({
     run,
     tracker,
   ])
+  const entrance = useRef(false)
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   useEffect(() => {
-    camera.position.set(5.7, 4.2, 7.5)
+    entrance.current = !window.matchMedia('(prefers-reduced-motion: reduce)')
+      .matches
+    camera.position.set(
+      entrance.current ? 4.6 : 3.55,
+      entrance.current ? 4.5 : 4,
+      entrance.current ? 9.2 : 7.6,
+    )
     controls.current?.target.set(0, 1.1, 0)
     controls.current?.update()
   }, [generation, camera])
+  useFrame((_, dt) => {
+    if (!entrance.current) return
+    const p = camera.position
+    p.set(
+      THREE.MathUtils.damp(p.x, 3.55, 5, dt),
+      THREE.MathUtils.damp(p.y, 4, 5, dt),
+      THREE.MathUtils.damp(p.z, 7.6, 5, dt),
+    )
+    if (Math.abs(p.z - 7.6) < 0.002) entrance.current = false
+  }, -2)
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
       camera.fov = THREE.MathUtils.clamp(54 / aspect, 43, 70)
@@ -291,13 +396,54 @@ function SceneContents({
   return (
     <>
       <Environment grid={grid} />
-      <ContactShadows
-        position={[0, floor + 0.005, 0]}
-        opacity={0.45}
-        scale={12}
-        blur={2.4}
-        far={5}
-        color="#070a14"
+      <StudioLight resolution={128} frames={1}>
+        <Lightformer
+          intensity={5}
+          position={[0, 5, 0]}
+          rotation-x={Math.PI / 2}
+          scale={[9, 3, 1]}
+        />
+        <Lightformer
+          intensity={6}
+          color="#49cfff"
+          position={[-5, 2, -1]}
+          rotation-y={Math.PI / 2}
+          scale={[3, 7, 1]}
+        />
+        <Lightformer
+          intensity={5}
+          color="#b384ff"
+          position={[5, 2, -2]}
+          rotation-y={-Math.PI / 2}
+          scale={[2, 7, 1]}
+        />
+        <Lightformer
+          intensity={3}
+          position={[2, 2, 5]}
+          rotation-y={Math.PI}
+          scale={[6, 0.75, 1]}
+        />
+      </StudioLight>
+      <Sparkles
+        count={185}
+        position={[0, 2.1, -1.8]}
+        scale={[15, 5, 12]}
+        size={2.3}
+        speed={0.28}
+        opacity={0.6}
+        color="#9fcfff"
+      />
+      <pointLight
+        position={[-3, 0.55, -2]}
+        color="#006fff"
+        intensity={9}
+        distance={6}
+      />
+      <pointLight
+        position={[2, 0.65, -3]}
+        color="#8643ff"
+        intensity={11}
+        distance={7}
       />
       <mesh
         position={[0, -0.26, 0]}
@@ -308,7 +454,12 @@ function SceneContents({
         }}
       >
         <planeGeometry args={[200, 200]} />
-        <shadowMaterial transparent opacity={0.13} />
+        <meshStandardMaterial
+          color="#0c1529"
+          roughness={0.64}
+          metalness={0.47}
+          envMapIntensity={0.12}
+        />
       </mesh>
       <Physics
         paused
@@ -352,6 +503,9 @@ function SceneContents({
       <OrbitControls
         key={generation}
         ref={controls}
+        onStart={() => {
+          entrance.current = false
+        }}
         makeDefault
         enableDamping
         dampingFactor={0.06}
@@ -406,15 +560,13 @@ export class SceneErrorBoundary extends Component<
   }
 }
 
-export default function SceneCanvas(
-  props: SceneProps & { onError: () => void },
-) {
+function SceneCanvas(props: SceneProps & { onError: () => void }) {
   return (
     <SceneErrorBoundary onError={props.onError}>
       <Canvas
         frameloop={props.active ? 'always' : 'never'}
         shadows
-        dpr={[1, 1.75]}
+        dpr={[1, 1.5]}
         camera={{ position: [5.7, 4.2, 7.5], fov: 43 }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         fallback={
@@ -430,3 +582,4 @@ export default function SceneCanvas(
     </SceneErrorBoundary>
   )
 }
+export default memo(SceneCanvas)

@@ -127,3 +127,17 @@ test('Analytics stores structured events, bounds history and resets only its own
   assert.equal(storage.size, 1)
   assert.equal(storage.get('nr.voice'), 'off')
 })
+test('Workspace names and existing spoken aliases use the same actions', () => {
+  for (const [current, original] of [
+    ['Gesture Studio', 'Gesture Lab'],
+    ['Neural Strike', 'Game Arena'],
+  ]) {
+    assert.equal(parseCommand('Open ' + current), original)
+    assert.equal(parseCommand('Enter the ' + original), original)
+    assert.equal(parseCommand('Never open ' + current), null)
+    const intent = parseCommand('Go to ' + current)
+    const other = original === 'Gesture Lab' ? 'Game Arena' : 'Gesture Lab'
+    assert.equal(confirmFirst(intent, other), true)
+    assert.equal(confirmFirst(intent, original), false)
+  }
+})

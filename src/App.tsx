@@ -1,14 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
+import { Home } from './experience/Home'
+import {
+  Systems,
+  HandFocus,
+  Feedback,
+  SignalStrip,
+  type Signal,
+} from './experience/Systems'
 import {
   Activity,
   Box,
-  ChevronDown,
+  SlidersHorizontal,
+  MonitorPlay,
+  Minimize2,
+  PanelRight,
   CircleHelp,
-  Compass,
+  Crosshair,
   Expand,
   Grid3X3,
-  Hexagon,
   LayoutDashboard,
   Maximize2,
   MousePointer2,
@@ -16,7 +25,6 @@ import {
   Plus,
   RotateCcw,
   Settings,
-  Sparkles,
   Trash2,
   WandSparkles,
 } from 'lucide-react'
@@ -44,12 +52,11 @@ import {
 } from './physics'
 
 const nav = [
-  { label: 'Dashboard', icon: LayoutDashboard },
-  { label: '3D Playground', icon: Orbit },
-  { label: 'Gesture Lab', icon: WandSparkles },
-  { label: 'Game Arena', icon: Hexagon },
-  { label: 'AI Analytics', icon: Activity },
-  { label: 'Settings', icon: Settings },
+  { page: 'Home', label: 'Home', icon: LayoutDashboard },
+  { page: '3D Playground', label: 'Playground', icon: Orbit },
+  { page: 'Gesture Lab', label: 'Gesture Studio', icon: WandSparkles },
+  { page: 'Game Arena', label: 'Neural Strike', icon: Crosshair },
+  { page: 'AI Analytics', label: 'AI Analytics', icon: Activity },
 ]
 const MAX_OBJECTS = 24
 const shapeNames: Record<Shape, string> = {
@@ -77,7 +84,31 @@ export default function App() {
   )
   const [engine] = useState(() => new Recognition())
   useEffect(() => engine.connect(tracker), [engine, tracker])
-  const [page, setPage] = useState('3D Playground')
+  const [page, setPage] = useState('Home')
+  const [voiceOpen, showVoice] = useState(false)
+  const [voiceStatus, setVoiceStatus] = useState('Off')
+  const [arenaPhase, arenaStatus] = useState('Loading')
+  const [systems, showSystems] = useState(false)
+  const [presenting, present] = useState(false)
+  const [drawer, showDrawer] = useState(false)
+  const [notice, message] = useState<Signal | null>(null)
+  const notify = useCallback(
+    (text: string, warning = false) => message({ text, warning }),
+    [],
+  )
+  useEffect(() => {
+    if (!notice) return
+    const id = setTimeout(() => message(null), notice.warning ? 5000 : 2400)
+    return () => clearTimeout(id)
+  }, [notice])
+  // Retain the mounted Rapier world across navigation, but don't initialize it on Home.
+  const [visited, keep] = useState(false)
+  const run = useCallback(() => setPhase('running'), [])
+  const gestureInput = useCallback(() => input('Gesture'), [])
+  const failed = useCallback(() => {
+    setSceneError(true)
+    notify('The 3D scene is unavailable', true)
+  }, [notify])
   const [objects, setObjects] = useState<SceneObject[]>(initialObjects)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const active = page === '3D Playground'
@@ -94,11 +125,28 @@ export default function App() {
   const [rotating, setRotating] = useState(true)
   const [grid, setGrid] = useState(true)
   const [liveStats, toggleStats] = useState(false)
-  useEffect(() => toggleStats(false), [page])
   const [fps, setFps] = useState<number | null>(null)
   const [sceneError, setSceneError] = useState(false)
-  const [envOpen, setEnvOpen] = useState(false)
-  const [environment, setEnvironment] = useState('The Void')
+  useEffect(() => {
+    if (active) keep(true)
+    setFps(null)
+    toggleStats(false)
+    showSystems(false)
+    setMobileNav(false)
+    showDrawer(false)
+    if (!arena) arenaStatus('Loading')
+  }, [page, arena, active])
+  const physics = arena
+    ? 'Arena · ' + arenaPhase
+    : sceneError
+      ? 'Unavailable'
+      : !active
+        ? visited
+          ? 'Suspended'
+          : 'Idle'
+        : !loaded
+          ? 'Loading'
+          : phase
   const [mobileNav, setMobileNav] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -121,15 +169,18 @@ export default function App() {
   }
   const removeSelected = () => {
     if (selectedId !== null) {
+      notify('Object removed')
       setObjects((current) => current.filter((o) => o.id !== selectedId))
       setSelectedId(null)
     }
   }
   function clearObjects() {
+    notify('Scene cleared')
     setObjects([])
     setSelectedId(null)
   }
   const reset = () => {
+    notify('Scene reset')
     setObjects(initialObjects())
     setGeneration((n) => n + 1)
     setSelectedId(null)
@@ -151,10 +202,12 @@ export default function App() {
     if (navigation.includes(intent)) {
       setPage(intent)
       setMobileNav(false)
-      return done('Opened ' + intent)
+      return done(
+        'Opened ' + (nav.find((n) => n.page === intent)?.label ?? intent),
+      )
     }
     if (intent === 'Toggle camera') {
-      if (!tracker.toggle) return 'Open the playground or Gesture Lab first'
+      if (!tracker.toggle) return 'Open the playground or Gesture Studio first'
       return done(tracker.toggle())
     }
     if (intent.endsWith(' game')) {
@@ -230,86 +283,173 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [selectedId, active])
   const fullscreen = async () => {
-    if (document.fullscreenElement) await document.exitFullscreen()
-    else await shellRef.current?.requestFullscreen()
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await shellRef.current?.requestFullscreen()
+    } catch {
+      notify('Fullscreen blocked by this browser', true)
+    }
   }
 
+  function go(next: string) {
+    if (next === 'Voice') {
+      showSystems(false)
+      showVoice(true)
+      return
+    }
+    setPage(next)
+    setMobileNav(false)
+  }
+  function presentation() {
+    if (presenting) {
+      present(false)
+      showDrawer(false)
+      if (document.fullscreenElement) void fullscreen()
+      return
+    }
+    if (page === 'Home' || page === 'Settings') go('3D Playground')
+    present(true)
+    showDrawer(false)
+    showSystems(false)
+    setMobileNav(false)
+    if (!document.fullscreenElement) void fullscreen()
+  }
+  useEffect(() => {
+    const changed = () => {
+      if (!document.fullscreenElement) {
+        showDrawer(false)
+        present(false)
+      }
+    }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (systems || mobileNav || drawer || voiceOpen) {
+        e.preventDefault()
+        showSystems(false)
+        setMobileNav(false)
+        showDrawer(false)
+      } else if (presenting) {
+        e.preventDefault()
+        present(false)
+        if (document.fullscreenElement) void document.exitFullscreen()
+      }
+    }
+    document.addEventListener('fullscreenchange', changed)
+    window.addEventListener('keydown', escape, true)
+    return () => {
+      document.removeEventListener('fullscreenchange', changed)
+      window.removeEventListener('keydown', escape, true)
+    }
+  }, [systems, mobileNav, drawer, voiceOpen, presenting])
   return (
     <div
-      className="app-shell"
+      className={
+        'app-shell studio' +
+        (presenting ? ' presenting' : '') +
+        (drawer ? ' drawer-open' : '')
+      }
       ref={shellRef}
       onClickCapture={(e) => {
-        if (!(e.target as Element).closest('.voice'))
+        if (
+          (e.target as Element).closest(
+            '.workspace, .arena, .lab:not(.live-performance)',
+          )
+        )
           input(e.detail === 0 ? 'Keyboard' : 'Mouse')
       }}
     >
-      <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
-        <div className="brand">
-          <div className="brand-mark">
-            <Hexagon size={24} strokeWidth={1.8} />
-            <span />
-          </div>
-          <div>
-            <strong>
-              NEURAL<span>REALITY</span>
-            </strong>
-            <small>SPATIAL WORKSPACE</small>
-          </div>
-        </div>
-        <div className="sidebar-section-label">WORKSPACE</div>
-        <nav aria-label="Main navigation">
-          {nav.map(({ label, icon: Icon }) => (
-            <button
-              key={label}
-              className={`nav-item ${page === label ? 'active' : ''}`}
-              onClick={() => {
-                setPage(label)
-                setMobileNav(false)
-              }}
-            >
-              <Icon size={18} />
-              <span>{label}</span>
-              {page === label && <i />}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="help-card">
-            <Sparkles size={19} />
-            <strong>Explore what’s possible</strong>
-            <span>Your spatial canvas is ready to shape.</span>
-            <button onClick={() => setPage('3D Playground')}>
-              Open playground <span>↗</span>
-            </button>
-          </div>
-          <div className="sidebar-foot">
-            <span className="online-dot" /> ALL SYSTEMS READY <span>v 0.1</span>
-          </div>
-        </div>
-      </aside>
-      {mobileNav && (
-        <button
-          className="nav-backdrop"
-          onClick={() => setMobileNav(false)}
-          aria-label="Close navigation"
-        />
-      )}
+      <Feedback tracker={tracker} engine={engine} notify={notify} />
       <div className="main-column">
         <header className="topbar">
-          <div className="topbar-left">
+          <button
+            className="mobile-menu icon-button"
+            onClick={() => setMobileNav(!mobileNav)}
+            aria-expanded={mobileNav}
+            aria-label="Open navigation"
+          >
+            <Grid3X3 size={18} />
+          </button>
+          <button
+            className="wordmark"
+            onClick={() => {
+              if (presenting) presentation()
+              go('Home')
+            }}
+            aria-label="Neural Reality home"
+          >
+            <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+                  <stop stopColor="#5ffaff" />
+                  <stop offset=".55" stopColor="#458eff" />
+                  <stop offset="1" stopColor="#ae68ff" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M5 29V11L12 7 28 26V12L35 8V29L28 33 12 14V25Z"
+                stroke="url(#mark)"
+                strokeWidth="2.6"
+                strokeLinejoin="round"
+              />
+              <circle cx="5" cy="29" r="3" fill="#63f4ff" />
+              <circle cx="35" cy="8" r="3" fill="#a795ff" />
+            </svg>
+            <span>
+              NEURAL <b>REALITY</b>
+            </span>
+          </button>
+          {mobileNav && (
             <button
-              className="mobile-menu icon-button"
-              onClick={() => setMobileNav(true)}
-              aria-label="Open navigation"
-            >
-              <Grid3X3 size={19} />
-            </button>
-            <span className="breadcrumb-muted">WORKSPACE</span>
-            <span className="breadcrumb-divider">/</span>
-            <strong>{page}</strong>
-          </div>
+              className="menu-dismiss"
+              aria-label="Close navigation"
+              onClick={() => setMobileNav(false)}
+            />
+          )}
+          <nav
+            aria-label="Main navigation"
+            className={'site-nav' + (mobileNav ? ' expanded' : '')}
+          >
+            {nav.map(({ page: dest, label, icon: Icon }) => (
+              <button
+                key={dest}
+                aria-current={page === dest ? 'page' : undefined}
+                onClick={() => go(dest)}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </nav>
+          {presenting && (
+            <SignalStrip tracker={tracker} engine={engine} presenting />
+          )}
           <div className="topbar-actions">
+            {presenting && (
+              <button
+                className="icon-button game-shortcut"
+                onClick={() => go(arena ? '3D Playground' : 'Game Arena')}
+                aria-label={arena ? 'Playground' : 'Neural Strike'}
+                title={arena ? 'Playground' : 'Neural Strike'}
+              >
+                {arena ? <Orbit size={19} /> : <Crosshair size={19} />}
+              </button>
+            )}
+            {presenting && active && (
+              <button
+                className="icon-button"
+                aria-label="Scene controls"
+                aria-expanded={drawer}
+                title="Scene controls"
+                onClick={() => showDrawer(!drawer)}
+              >
+                <PanelRight size={18} />
+              </button>
+            )}
             <VoicePanel
+              open={voiceOpen}
+              show={showVoice}
+              notify={notify}
+              onStatus={setVoiceStatus}
               page={page}
               enabled={voiceEnabled}
               context={[
@@ -320,308 +460,341 @@ export default function App() {
               ].join(':')}
               dispatch={dispatch}
             />
-            <div className="env-select-wrap">
-              <button
-                className="environment-select"
-                onClick={() => setEnvOpen(!envOpen)}
-                aria-expanded={envOpen}
-              >
-                <span className="env-icon">
-                  <Compass size={16} />
-                </span>
-                {environment}
-                <ChevronDown size={15} />
-              </button>
-              {envOpen && (
-                <div className="env-menu">
-                  <button
-                    onClick={() => {
-                      setEnvironment('The Void')
-                      setEnvOpen(false)
-                      setPage('3D Playground')
-                    }}
-                  >
-                    The Void <span>ACTIVE</span>
-                  </button>
-                  <button disabled>
-                    Orbital Lab <span>SOON</span>
-                  </button>
-                  <button disabled>
-                    Cyber Grid <span>SOON</span>
-                  </button>
-                </div>
-              )}
-            </div>
-            <span className="top-status">
-              <span className="online-dot" /> SYSTEM ONLINE
-            </span>
             <button
-              className="icon-button"
-              onClick={fullscreen}
-              title="Toggle fullscreen"
-              aria-label="Toggle fullscreen"
+              className="icon-button center-trigger"
+              title="AI control center"
+              aria-label="AI control center"
+              aria-expanded={systems}
+              onClick={() => showSystems(!systems)}
             >
-              <Maximize2 size={18} />
+              <SlidersHorizontal size={18} />
             </button>
             <button
-              className="icon-button"
-              onClick={() => setPage('Settings')}
-              title="Settings"
-              aria-label="Settings"
+              className="icon-button present-button"
+              title={presenting ? 'Exit presentation' : 'Presentation mode'}
+              aria-label={
+                presenting ? 'Exit presentation' : 'Presentation mode'
+              }
+              onClick={presentation}
             >
-              <Settings size={18} />
+              {presenting ? <Minimize2 size={18} /> : <MonitorPlay size={19} />}
             </button>
+            {!presenting && (
+              <>
+                <button
+                  className="icon-button fullscreen-button"
+                  onClick={fullscreen}
+                  title="Toggle fullscreen"
+                  aria-label="Toggle fullscreen"
+                >
+                  <Maximize2 size={17} />
+                </button>
+                <button
+                  className="icon-button"
+                  onClick={() => go('Settings')}
+                  title="Settings"
+                  aria-label="Settings"
+                >
+                  <Settings size={18} />
+                </button>
+              </>
+            )}
           </div>
         </header>
-        <main
-          className="workspace"
-          style={active ? undefined : { display: 'none' }}
-        >
-          <section className="viewport-section">
-            <div className="viewport-heading">
-              <div>
-                <div className="eyebrow">
-                  <span className="eyebrow-line" /> LIVE ENVIRONMENT{' '}
-                  <span className="version-pill">01 / 03</span>
+        {systems && (
+          <>
+            <button
+              className="dismiss-systems"
+              aria-label="Dismiss control center"
+              onClick={() => showSystems(false)}
+            />
+            <Systems
+              engine={engine}
+              tracker={tracker}
+              physics={physics}
+              voice={voiceStatus}
+              source={source}
+              fps={fps}
+              close={() => showSystems(false)}
+            />
+          </>
+        )}
+        {notice && (
+          <div
+            className={'feedback' + (notice.warning ? ' warning' : '')}
+            role={notice.warning ? 'alert' : 'status'}
+          >
+            <Activity size={16} />
+            {notice.text}
+          </div>
+        )}
+        {page === 'Home' && (
+          <Home go={go} present={presentation} onFps={setFps} />
+        )}
+        {(active || visited) && (
+          <main
+            className="workspace"
+            style={active ? undefined : { display: 'none' }}
+          >
+            <section className="viewport-section">
+              <div className="viewport-heading">
+                <div>
+                  <div className="eyebrow">
+                    <span className="eyebrow-line" /> LIVE ENVIRONMENT{' '}
+                  </div>
+                  <h1>3D Playground</h1>
+                  <p>Shape your space. Explore every angle.</p>
                 </div>
-                <h1>3D Playground</h1>
-                <p>Shape your space. Explore every angle.</p>
+                <div className="viewport-heading-actions">
+                  <span className={'live-pill ' + phase}>
+                    <span className="online-dot" />{' '}
+                    {sceneError
+                      ? 'UNAVAILABLE'
+                      : !loaded
+                        ? 'LOADING'
+                        : {
+                            ready: 'READY',
+                            paused: 'PAUSED',
+                            running: 'RUNNING',
+                          }[phase]}
+                  </span>
+                  <button
+                    className="icon-button square"
+                    onClick={fullscreen}
+                    title="Fullscreen"
+                    aria-label="Fullscreen"
+                  >
+                    <Expand size={17} />
+                  </button>
+                </div>
               </div>
-              <div className="viewport-heading-actions">
-                <span className={'live-pill ' + phase}>
-                  <span className="online-dot" />{' '}
-                  {sceneError
-                    ? 'UNAVAILABLE'
-                    : !loaded
-                      ? 'LOADING'
-                      : {
-                          ready: 'READY',
-                          paused: 'PAUSED',
-                          running: 'RUNNING',
-                        }[phase]}
-                </span>
+              <div className="scene-card">
+                <div className="scene-overlay-top">
+                  <span>
+                    <span className="online-dot" />{' '}
+                    {sceneError
+                      ? 'UNAVAILABLE'
+                      : loaded
+                        ? 'REALTIME RENDERING'
+                        : 'INITIALIZING'}
+                  </span>
+                  <span>
+                    {selected
+                      ? shapeNames[selected.shape] +
+                        ' #' +
+                        selected.id +
+                        ' · SELECTED'
+                      : 'THE VOID'}
+                  </span>
+                </div>
+                {!loaded && !sceneError && (
+                  <div className="scene-message">Loading physics…</div>
+                )}
+                {phase === 'paused' && !sceneError && (
+                  <div className="scene-message paused">Simulation paused</div>
+                )}
+                <SceneCanvas
+                  gestureInput={gestureInput}
+                  engine={engine}
+                  run={run}
+                  tracker={tracker}
+                  active={active}
+                  onReady={ready}
+                  generation={generation}
+                  settings={settings}
+                  running={phase === 'running' && active}
+                  objects={objects}
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                  rotating={rotating}
+                  grid={grid}
+                  onFps={setFps}
+                  onError={failed}
+                />
+                {active && <HandFocus tracker={tracker} engine={engine} />}
+                <div className="scene-overlay-bottom">
+                  <div className="scene-hint">
+                    <MousePointer2 size={15} /> DRAG TO ORBIT <span>·</span>{' '}
+                    SCROLL TO ZOOM <span>·</span> RIGHT DRAG TO PAN
+                  </div>
+                  <div className="scene-coordinate">{settings.speed}×</div>
+                </div>
+              </div>
+              <div className="viewport-footer">
+                <div>
+                  <span className="tiny-icon">
+                    <CircleHelp size={15} />
+                  </span>
+                  {selected
+                    ? 'Launch and Push start or resume the simulation.'
+                    : 'Select a shape to inspect it. Spawn cubes to build a stack.'}
+                </div>
+                <span>SCENE ID: NR-001</span>
+              </div>
+            </section>
+            <aside className="control-panel">
+              <div className="panel-heading">
+                <div>
+                  <div className="eyebrow">CONTROL CENTER</div>
+                  <h2>Scene controls</h2>
+                </div>
                 <button
-                  className="icon-button square"
-                  onClick={fullscreen}
-                  title="Fullscreen"
-                  aria-label="Fullscreen"
+                  className="icon-button"
+                  onClick={reset}
+                  title="Reset scene"
+                  aria-label="Reset scene"
                 >
-                  <Expand size={17} />
+                  <RotateCcw size={17} />
                 </button>
               </div>
-            </div>
-            <div className="scene-card">
-              <div className="scene-overlay-top">
-                <span>
-                  <span className="online-dot" />{' '}
-                  {sceneError
-                    ? 'UNAVAILABLE'
-                    : loaded
-                      ? 'REALTIME RENDERING'
-                      : 'INITIALIZING'}
-                </span>
-                <span>ENV / 001</span>
-              </div>
-              {!loaded && !sceneError && (
-                <div className="scene-message">Loading physics…</div>
-              )}
-              {phase === 'paused' && !sceneError && (
-                <div className="scene-message paused">Simulation paused</div>
-              )}
-              <SceneCanvas
-                gestureInput={() => input('Gesture')}
-                engine={engine}
-                run={() => setPhase('running')}
-                tracker={tracker}
-                active={active}
-                onReady={ready}
-                generation={generation}
-                settings={settings}
-                running={phase === 'running' && active}
-                objects={objects}
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-                rotating={rotating}
-                grid={grid}
-                onFps={setFps}
-                onError={() => setSceneError(true)}
+              <Transport
+                phase={phase}
+                disabled={!loaded || sceneError}
+                toggle={() =>
+                  setPhase(phase === 'running' ? 'paused' : 'running')
+                }
+                reset={reset}
               />
-              <div className="scene-corner tl" />
-              <div className="scene-corner tr" />
-              <div className="scene-corner bl" />
-              <div className="scene-corner br" />
-              <div className="scene-overlay-bottom">
-                <div className="scene-hint">
-                  <MousePointer2 size={15} /> DRAG TO ORBIT <span>·</span>{' '}
-                  SCROLL TO ZOOM <span>·</span> RIGHT DRAG TO PAN
-                </div>
-                <div className="scene-coordinate">{settings.speed}×</div>
-              </div>
-            </div>
-            <div className="viewport-footer">
-              <div>
-                <span className="tiny-icon">
-                  <CircleHelp size={15} />
-                </span>
-                {selected
-                  ? 'Launch and Push start or resume the simulation.'
-                  : 'Select a shape to inspect it. Spawn cubes to build a stack.'}
-              </div>
-              <span>SCENE ID: NR-001</span>
-            </div>
-          </section>
-          <aside className="control-panel">
-            <div className="panel-heading">
-              <div>
-                <div className="eyebrow">CONTROL CENTER</div>
-                <h2>Scene controls</h2>
-              </div>
-              <button
-                className="icon-button"
-                onClick={reset}
-                title="Reset scene"
-                aria-label="Reset scene"
-              >
-                <RotateCcw size={17} />
-              </button>
-            </div>
-            <Transport
-              phase={phase}
-              disabled={!loaded || sceneError}
-              toggle={() =>
-                setPhase(phase === 'running' ? 'paused' : 'running')
-              }
-              reset={reset}
-            />
-            <div className="panel-scroll" ref={panel}>
-              {active && <CameraPanel tracker={tracker} active={active} />}
-              <Prediction engine={engine} />
-              <div className="control-section">
-                <div className="section-title">
-                  <span>01</span> OBJECTS{' '}
-                  <small>
-                    {objects.length} / {MAX_OBJECTS}
-                  </small>
-                </div>
-                <div className="spawn-grid">
-                  {(['cube', 'sphere', 'torus'] as Shape[]).map((shape) => (
-                    <button
-                      key={shape}
-                      disabled={
-                        !loaded || sceneError || objects.length >= MAX_OBJECTS
-                      }
-                      onClick={() =>
-                        dispatch(
-                          shape === 'cube'
-                            ? 'Spawn cube'
-                            : shape === 'sphere'
-                              ? 'Spawn sphere'
-                              : 'Spawn torus',
-                          'Mouse',
+              <div className="panel-scroll" ref={panel}>
+                {active && <CameraPanel tracker={tracker} active={active} />}
+                {active && <Prediction engine={engine} />}
+                <div className="control-section">
+                  <div className="section-title">
+                    <span>01</span> OBJECTS{' '}
+                    <small>
+                      {objects.length} / {MAX_OBJECTS}
+                    </small>
+                  </div>
+                  <div className="spawn-grid">
+                    {(['cube', 'sphere', 'torus'] as Shape[]).map((shape) => (
+                      <button
+                        key={shape}
+                        disabled={
+                          !loaded || sceneError || objects.length >= MAX_OBJECTS
+                        }
+                        onClick={() =>
+                          dispatch(
+                            shape === 'cube'
+                              ? 'Spawn cube'
+                              : shape === 'sphere'
+                                ? 'Spawn sphere'
+                                : 'Spawn torus',
+                            'Mouse',
+                          )
+                        }
+                      >
+                        <div className={`shape-glyph ${shape}`}>
+                          {shape === 'cube' ? (
+                            <Box size={24} />
+                          ) : shape === 'sphere' ? (
+                            <span />
+                          ) : (
+                            <Orbit size={25} />
+                          )}
+                        </div>
+                        <span>{shapeNames[shape]}</span>
+                        <Plus size={13} />
+                      </button>
+                    ))}
+                  </div>
+                  {selected && active ? (
+                    <Inspector
+                      feedback={notify}
+                      key={selected.id}
+                      object={selected}
+                      edit={(key, value) =>
+                        setObjects((current) =>
+                          current.map((o) =>
+                            o.id === selected.id ? { ...o, [key]: value } : o,
+                          ),
                         )
                       }
-                    >
-                      <div className={`shape-glyph ${shape}`}>
-                        {shape === 'cube' ? (
-                          <Box size={24} />
-                        ) : shape === 'sphere' ? (
-                          <span />
-                        ) : (
-                          <Orbit size={25} />
-                        )}
-                      </div>
-                      <span>{shapeNames[shape]}</span>
-                      <Plus size={13} />
+                      deselect={() => setSelectedId(null)}
+                      run={() => setPhase('running')}
+                      reset={() => {
+                        resetBody(objects, selected)
+                        notify('Position reset')
+                      }}
+                    />
+                  ) : (
+                    <div className="nothing-selected">No object selected</div>
+                  )}
+                  <div className="object-actions">
+                    <button onClick={removeSelected} disabled={!selected}>
+                      <Trash2 size={15} /> Remove
                     </button>
-                  ))}
-                </div>
-                {selected ? (
-                  <Inspector
-                    key={selected.id}
-                    object={selected}
-                    edit={(key, value) =>
-                      setObjects((current) =>
-                        current.map((o) =>
-                          o.id === selected.id ? { ...o, [key]: value } : o,
-                        ),
-                      )
-                    }
-                    deselect={() => setSelectedId(null)}
-                    run={() => setPhase('running')}
-                    reset={() => resetBody(objects, selected)}
-                  />
-                ) : (
-                  <div className="nothing-selected">No object selected</div>
-                )}
-                <div className="object-actions">
-                  <button onClick={removeSelected} disabled={!selected}>
-                    <Trash2 size={15} /> Remove
-                  </button>
-                  <button onClick={clearObjects} disabled={!objects.length}>
-                    Clear all
-                  </button>
-                </div>
-              </div>
-              <Parameters settings={settings} change={changeSetting} />
-              <div className="control-section">
-                <div className="section-title">
-                  <span>03</span> ENVIRONMENT
-                </div>
-                <div className="environment-preview">
-                  <div className="preview-orb" />
-                  <div>
-                    <strong>The Void</strong>
-                    <small>Default environment</small>
+                    <button onClick={clearObjects} disabled={!objects.length}>
+                      Clear all
+                    </button>
                   </div>
-                  <span className="active-tag">ACTIVE</span>
                 </div>
-                <div className="control-row">
-                  <span>
-                    <Grid3X3 size={17} /> Perspective grid
-                  </span>
-                  <button
-                    className={`toggle ${grid ? 'on' : ''}`}
-                    onClick={() => setGrid(!grid)}
-                    aria-label="Toggle perspective grid"
-                    aria-pressed={grid}
-                  >
-                    <i />
-                  </button>
+                <Parameters settings={settings} change={changeSetting} />
+                <div className="control-section">
+                  <div className="section-title">
+                    <span>03</span> ENVIRONMENT
+                  </div>
+                  <div className="environment-preview">
+                    <div className="preview-orb" />
+                    <div>
+                      <strong>The Void</strong>
+                      <small>Default environment</small>
+                    </div>
+                    <span className="active-tag">ACTIVE</span>
+                  </div>
+                  <div className="control-row">
+                    <span>
+                      <Grid3X3 size={17} /> Perspective grid
+                    </span>
+                    <button
+                      className={`toggle ${grid ? 'on' : ''}`}
+                      onClick={() => setGrid(!grid)}
+                      aria-label="Toggle perspective grid"
+                      aria-pressed={grid}
+                    >
+                      <i />
+                    </button>
+                  </div>
+                  <div className="control-row">
+                    <span>
+                      <Orbit size={17} /> Allow rotation
+                    </span>
+                    <button
+                      className={`toggle ${rotating ? 'on' : ''}`}
+                      onClick={() => setRotating(!rotating)}
+                      aria-label="Toggle object rotation"
+                      aria-pressed={rotating}
+                    >
+                      <i />
+                    </button>
+                  </div>
                 </div>
-                <div className="control-row">
-                  <span>
-                    <Orbit size={17} /> Allow rotation
-                  </span>
-                  <button
-                    className={`toggle ${rotating ? 'on' : ''}`}
-                    onClick={() => setRotating(!rotating)}
-                    aria-label="Toggle object rotation"
-                    aria-pressed={rotating}
-                  >
-                    <i />
-                  </button>
+                <div className="control-section status-section">
+                  <div className="section-title">
+                    <span>04</span> SYSTEM STATUS
+                  </div>
+                  <div className="system-row">
+                    <span>
+                      <span className="status-icon cyan">
+                        <Activity size={16} />
+                      </span>{' '}
+                      Render engine
+                    </span>
+                    <strong
+                      className={sceneError ? 'disconnected' : 'connected'}
+                    >
+                      {sceneError
+                        ? 'UNAVAILABLE'
+                        : loaded
+                          ? 'ACTIVE'
+                          : 'LOADING'}
+                    </strong>
+                  </div>
+                  <Telemetry tracker={tracker} />
                 </div>
               </div>
-              <div className="control-section status-section">
-                <div className="section-title">
-                  <span>04</span> SYSTEM STATUS
-                </div>
-                <div className="system-row">
-                  <span>
-                    <span className="status-icon cyan">
-                      <Activity size={16} />
-                    </span>{' '}
-                    Render engine
-                  </span>
-                  <strong className={sceneError ? 'disconnected' : 'connected'}>
-                    {sceneError ? 'UNAVAILABLE' : loaded ? 'ACTIVE' : 'LOADING'}
-                  </strong>
-                </div>
-                <Telemetry tracker={tracker} />
-              </div>
-            </div>
-          </aside>
-        </main>
+            </aside>
+          </main>
+        )}
         {page === 'Gesture Lab' && (
           <GestureLab tracker={tracker} engine={engine} />
         )}
@@ -660,6 +833,7 @@ export default function App() {
             tracker={tracker}
             engine={engine}
             commands={gameCommand}
+            onPhase={arenaStatus}
             input={input}
             exit={leaveGame}
             onFps={setFps}
@@ -668,77 +842,50 @@ export default function App() {
         {page === 'AI Analytics' && (
           <Analytics engine={engine} tracker={tracker} />
         )}
-        {!active &&
-          !arena &&
-          page !== 'Gesture Lab' &&
-          page !== 'Settings' &&
-          page !== 'AI Analytics' && (
-            <main className="placeholder-page">
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="placeholder-content"
-              >
-                <div className="placeholder-icon">
-                  {(() => {
-                    const Icon = nav.find((n) => n.label === page)?.icon || Box
-                    return <Icon size={32} />
-                  })()}
-                </div>
-                <div className="eyebrow">NEURAL REALITY / WORKSPACE</div>
-                <h1>{page}</h1>
-                <p>
-                  This space is being prepared for the next phase of Neural
-                  Reality.
-                </p>
-                <span className="milestone-badge">
-                  COMING IN NEXT MILESTONE
-                </span>
-                <button onClick={() => setPage('3D Playground')}>
-                  Return to 3D Playground <span>↗</span>
-                </button>
-              </motion.div>
-            </main>
-          )}
-        {liveStats && (active || arena) && (
+        {liveStats && (active || arena || page === 'Home') && (
           <LivePerformance tracker={tracker} />
         )}
         <footer className="statusbar">
           <div>
-            <span className={`status-square ${sceneError ? 'error' : ''}`} />
-            <span>
-              {sceneError
-                ? 'RENDER UNAVAILABLE'
-                : !active && !arena
-                  ? 'STANDBY'
-                  : !loaded
-                    ? 'LOADING'
-                    : 'RENDERING'}
-            </span>
+            <button
+              className="system-link"
+              onClick={() => showSystems(!systems)}
+            >
+              <span
+                className={sceneError ? 'status-square error' : 'online-dot'}
+              />
+              Control center
+            </button>
             <i />
-            {active || arena ? (
+            {active || arena || page === 'Home' ? (
               <button
                 className="live-toggle"
                 aria-label="Live performance"
                 aria-expanded={liveStats}
                 onClick={() => toggleStats(!liveStats)}
               >
-                <Activity size={12} />
-                {sceneError || fps === null ? 'FPS —' : fps + ' FPS'}
+                <Activity size={13} />
+                {fps === null ? 'FPS —' : fps + ' FPS'}
               </button>
-            ) : (
-              <span>FPS —</span>
+            ) : null}
+            {(active || arena) && (
+              <span className="sim-status">
+                {active ? objects.length + ' OBJECTS · ' : ''}
+                {physics.toUpperCase()}
+              </span>
             )}
-            <i />
-            <span>{arena ? 'NEURAL STRIKE' : objects.length + ' OBJECTS'}</span>
-            <i />
-            <span>{environment.toUpperCase()}</span>
           </div>
           <div>
-            {source ? (
-              <span className="last-input">LAST INPUT · {source}</span>
-            ) : (
-              'NEURAL REALITY'
+            {!presenting && (
+              <SignalStrip
+                tracker={tracker}
+                engine={engine}
+                presenting={false}
+              />
+            )}
+            <span className="voice-status">Voice · {voiceStatus}</span>
+            {source && (
+              <span className="last-input">Last input · {source}</span>
             )}
           </div>
         </footer>

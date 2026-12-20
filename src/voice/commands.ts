@@ -13,8 +13,8 @@ const commands = {
   'Launch selected object': /launch (?:the )?(?:selected )?object/,
   '3D Playground':
     /(?:open|enter|go to) (?:the )?(?:(?:3d|3 d|three d) )?playground/,
-  'Gesture Lab': /(?:open|enter|go to) (?:the )?gesture lab/,
-  'Game Arena': /(?:open|enter|go to) (?:the )?game arena/,
+  'Gesture Lab': /(?:open|enter|go to) (?:the )?gesture (?:lab|studio)/,
+  'Game Arena': /(?:open|enter|go to) (?:the )?(?:game arena|neural strike)/,
   'AI Analytics': /(?:open|show) (?:the )?(?:ai )?analytics/,
   'Toggle camera': /toggle (?:the )?(?:webcam|camera)/,
   'Start game': /start (?:the )?game/,

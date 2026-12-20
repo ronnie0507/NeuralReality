@@ -166,14 +166,21 @@ export function Inspector({
   deselect,
   reset,
   run,
+  feedback,
 }: {
   object: SceneObject
   edit: (key: 'mass' | 'friction' | 'restitution', value: number) => void
   deselect: () => void
   reset: () => void
+  feedback: (result: string) => void
   run: () => void
 }) {
   const [direction, setDirection] = useState('+X')
+  function apply(vector: Vector, action: string) {
+    if (impulse(object, vector, run))
+      feedback(object.shape + ' #' + object.id + ' · ' + action)
+    else feedback('Release the object first')
+  }
   return (
     <div className="selected-card">
       <div className="selected-card-top">
@@ -205,7 +212,7 @@ export function Inspector({
         change={(v) => edit('restitution', v)}
       />
       <div className="impulses">
-        <button onClick={() => impulse(object, [0, 1, 0], run)}>
+        <button onClick={() => apply([0, 1, 0], 'launched')}>
           <ArrowUp size={13} />
           Launch
         </button>
@@ -218,7 +225,9 @@ export function Inspector({
             <option key={d}>{d}</option>
           ))}
         </select>
-        <button onClick={() => impulse(object, directions[direction], run)}>
+        <button
+          onClick={() => apply(directions[direction], 'pushed ' + direction)}
+        >
           <Move size={12} />
           Push
         </button>

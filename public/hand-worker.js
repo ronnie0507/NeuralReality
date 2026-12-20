@@ -5,7 +5,7 @@ let stopped = false
 let delegate
 let createTask
 
-async function initialize({ bundle, model, simd, scalar }) {
+async function initialize({ bundle, model, simd, scalar, cpuOnly }) {
   const { FilesetResolver, HandLandmarker } = await import(bundle)
   const files = (await FilesetResolver.isSimdSupported()) ? simd : scalar
   const response = await fetch(model)
@@ -23,13 +23,19 @@ async function initialize({ bundle, model, simd, scalar }) {
     })
     if (stopped) task.close()
   }
-  try {
-    const gpu = new OffscreenCanvas(1, 1).getContext('webgl2')
-    if (!gpu) throw Error('WebGL 2 unavailable')
-    gpu.getExtension('WEBGL_lose_context')?.loseContext()
-    await createTask('GPU')
-  } catch {
-    if (!stopped) await createTask('CPU')
+  if (cpuOnly) {
+    await createTask('CPU')
+  } else {
+    try {
+      const gpu = new OffscreenCanvas(1, 1).getContext('webgl2', {
+        failIfMajorPerformanceCaveat: true,
+      })
+      if (!gpu) throw Error('WebGL 2 unavailable')
+      gpu.getExtension('WEBGL_lose_context')?.loseContext()
+      await createTask('GPU')
+    } catch {
+      if (!stopped) await createTask('CPU')
+    }
   }
   if (!stopped)
     postMessage({

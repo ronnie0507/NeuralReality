@@ -141,7 +141,7 @@ export function GestureLab({
       <header>
         <div>
           <div className="eyebrow">SINGLE HAND · 30 FRAMES</div>
-          <h1>Gesture Lab</h1>
+          <h1>Gesture Studio</h1>
         </div>
         <button
           disabled={!samples.length || busy}

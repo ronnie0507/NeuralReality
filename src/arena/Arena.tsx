@@ -39,6 +39,7 @@ type Props = {
   commands: RefObject<((intent: Intent) => string) | null>
   exit: () => void
   input: (source: string) => void
+  onPhase: (phase: string) => void
   onFps: (n: number) => void
 }
 export function Arena({
@@ -47,6 +48,7 @@ export function Arena({
   commands,
   exit,
   input,
+  onPhase,
   onFps,
 }: Props) {
   const [game] = useState(() => new Match())
@@ -55,6 +57,17 @@ export function Arena({
   const [sound, audio] = useState(true)
   const [ready, setReady] = useState(false)
   const [error, fail] = useState(false)
+  useEffect(
+    () =>
+      onPhase(
+        error
+          ? 'Unavailable'
+          : !ready
+            ? 'Loading'
+            : s.phase.replace('_', ' ').toLowerCase(),
+      ),
+    [onPhase, error, ready, s.phase],
+  )
   const [hands, enable] = useState(false)
   const [camera, expand] = useState(false)
   const cursor = useRef<HTMLDivElement>(null)
@@ -115,6 +128,7 @@ export function Arena({
     commands.current = command
     function key(e: KeyboardEvent) {
       if (
+        e.defaultPrevented ||
         e.repeat ||
         e.altKey ||
         e.metaKey ||
